@@ -267,6 +267,24 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(release.ReleaseError, "revision"):
             self.create(profile="scheduled-rev12", rebuild=True, output=self.root / "old-firmware")
 
+    def test_revision_13_profile_requires_new_identity_software_and_rebuild(self):
+        self.commit_scheduled_profile(revision=13, version="4.27")
+        with self.assertRaisesRegex(release.ReleaseError, "requires a byte-identical rebuild"):
+            self.create(profile="scheduled-rev13")
+        with patch("build_firmware.build_firmware", side_effect=self.synthetic_build):
+            manifest = release.verify_bundle(self.create(profile="scheduled-rev13", rebuild=True))
+        self.assertEqual(manifest["release_name"], f"wp4-4.27-fw13-{self.commit[:12]}")
+        self.assertEqual(manifest["compatibility"]["nominal_revision"], 13)
+        self.assertEqual(manifest["compatibility"]["rtc_trust"], release.PROFILES["scheduled-rev11"]["rtc_trust"])
+        self.assertIn("utc_migration_fence", manifest["compatibility"])
+        self.assertIn("sys_up_readiness", manifest["compatibility"])
+        self.commit_scheduled_profile(revision=13, version="4.26")
+        with self.assertRaisesRegex(release.ReleaseError, "requires software 4.27"):
+            self.create(profile="scheduled-rev13", rebuild=True, output=self.root / "old-host")
+        self.commit_scheduled_profile(revision=12, version="4.27")
+        with self.assertRaisesRegex(release.ReleaseError, "revision"):
+            self.create(profile="scheduled-rev13", rebuild=True, output=self.root / "old-mcu")
+
     def test_changed_firmware_or_software_needs_new_revision_or_version(self):
         published = self.repo / "release"
         self.commit_scheduled_profile(revision=12, version="4.26")

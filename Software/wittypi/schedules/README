@@ -29,6 +29,13 @@ type (ON/OFF), while D as Days, H as Hours, M as Minutes, S as Seconds and ?
 is a number. For example, "D1 H2 M3 S10" means 1 day 2 hours 3 minutes and 10 
 seconds, while "H5 M2" means 5 hours and 2 minutes.
 
+  Alarms store only day-of-month and time, not month or year. Before programming
+either alarm, runScript.sh requires its first possible hardware occurrence to be
+the requested full date. Long custom intervals can therefore be refused: for
+example, from 1 November, ON H1 / OFF D40 requests 11 December but day 11 would
+wake on 11 November. WAIT remains an explicit externally owned action, not a
+way to promise a later full date with an earlier hardware alarm.
+
   An ON state will be ended by a scheduled shutdown, while an OFF state will be
 end by a scheduled startup. If you want to skip any shutdown/startup, just append
 "WAIT" at the end of the state, and make sure your program will shutdown your

@@ -34,6 +34,7 @@ void contractSave() {
 }
 
 boolean contractActive() { return contract.phase == 2; }
+inline __attribute__((always_inline)) boolean contractIdle() { return contract.phase == 0; }
 boolean contractLocked() { return contract.phase == 1 || contractActive(); }
 
 // RTC-backed RAM survives CPU/host reset; PCF reset clears it to unknown (0).

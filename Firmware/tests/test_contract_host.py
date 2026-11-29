@@ -117,9 +117,9 @@ class ContractHost(unittest.TestCase):
                 if args == ('w1@0x08', '73', 'r13'):
                     return bytes((1, 0, 0, 1)) + struct.pack('<HHI', 2, 0, 0) + b'\0'
                 raise AssertionError(args)
-        # Revision 12 keeps revision 11's contract and retained-trust protocol.
+        # Revisions 12/13 retain revision 11's contract and RTC trust protocol.
         for revision, status, trusted in ((b'\x09', False, False), (b'\x0a', True, False),
-                (b'\x0b', True, True), (b'\x0c', True, True), (b'\x0d', False, False)):
+                (b'\x0b', True, True), (b'\x0c', True, True), (b'\x0d', True, True), (b'\x0e', False, False)):
             with self.subTest(revision=revision):
                 transport = Fake(revision)
                 if status:
@@ -272,8 +272,8 @@ sleep() { exit 0; }
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('set ', trace)
 
-    def test_revision_12_keeps_revision_11_rtc_behaviour(self):
-        for revision, accepted in (('0x0a', False), ('0x0b', True), ('0x0c', True), ('0x0d', False)):
+    def test_reviewed_revisions_keep_retained_trust_rtc_behaviour(self):
+        for revision, accepted in (('0x0a', False), ('0x0b', True), ('0x0c', True), ('0x0d', True), ('0x0e', False)):
             with self.subTest(revision=revision):
                 result, trace = self.vendor('get_rtc_timestamp', REVISION=revision)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)

@@ -1,4 +1,4 @@
-# Revision 11/12 retained RTC trust and scheduled shutdown contract
+# Revision 11–13 retained RTC trust and scheduled shutdown contract
 
 The `scheduled-rev11` profile pairs firmware **11** with software **4.25** and adds
 retained RTC trust. The **60-second normal target and 120-second total emergency
@@ -14,6 +14,14 @@ revision 11; revision 12 changes only temperature protection (see the README).
 Software 4.26 accepts revision 12 wherever 4.25 accepted revision 11.
 Software 4.25 rejects revision 12 and fails closed, so a revision-12 board needs
 software 4.26.
+
+The `scheduled-rev13` profile pairs firmware **13** with software **4.27**.
+It adds an idle-only durable UTC migration fence (register 13=2), and preserves
+finite SYS_UP readiness arriving before TXD reboot classification or LED clearance.
+A physical button or low-voltage shutdown still owns its cut; SYS_UP cannot
+cancel it. Revision 11/12 immutable images do not acquire these behaviors.
+Software 4.27 also corrects signed calibration byte encoding/display and refuses
+raw vendor full-date schedules that alias an earlier day-only alarm occurrence.
 
 ## Ownership and transitions
 
@@ -46,7 +54,7 @@ services activation. The source preserves the corrected TXD reboot-origin handli
 
 ## Register protocol
 
-Firmware revision register 12 is `0x0b` (revision 11) or `0x0c` (revision 12).
+Firmware revision register 12 is `0x0b`, `0x0c` or `0x0d` (revision 11, 12 or 13).
 Products are standard `0x26`, Mini `0x36`
 and L3V7 `0x37`. The product/revision pair cannot attest an exact flashed binary;
 installation must also retain the reviewed artifact and physical board identity.
@@ -120,11 +128,22 @@ committed calendar remains trusted and pending is never silently cleared.
 
 ## UTC migration and host completion
 
-Register 13 is the retained clock-mode bit. It starts in legacy local-time mode.
-The explicit enable-UTC action is accepted only while idle. The maintenance owner
-must then write and independently verify a correct UTC calendar and UTC next wake
-before arming. Setting the bit alone does not convert the RTC. Never migrate an
-armed or active board or reinterpret an old local-time alarm as UTC.
+Register 13 retains the calendar interpretation: 0 is legacy local time, 1 UTC.
+Revision 13 additionally accepts **exactly** a register-13/value-2 write while
+the contract is idle. Mode 2 is an incomplete-migration fence, persisted in
+EEPROM; ordinary managed time/alarm consumers reject it after host/MCU reset.
+Raw writes cannot publish 0 or 1. Revisions 11/12 reject this write entirely:
+managed migration refuses their legacy mode before submitting any mutation.
+Already-UTC revision 11/12 calendars remain supported.
+
+The maintenance owner must first verify idle state, disabled wake/shutdown
+alarms and independently qualified UTC. It publishes and reads back mode 2,
+writes and independently verifies the complete UTC calendar, then uses idle
+action 5 to publish mode 1. Setting a mode alone never converts the RTC.
+An interruption leaves mode 2; repeat maintenance with fresh qualified UTC,
+never infer the old local calendar. Program/verify a UTC next wake before arming.
+The trust register still describes the RTC transaction, not completion of this
+separate calendar-interpretation migration.
 
 Software 4.25 reads this mode for RTC calendar conversion. Legacy schedule scripts
 and alarm editing refuse the managed UTC profile. The downstream owner programs

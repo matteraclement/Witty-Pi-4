@@ -16,9 +16,35 @@ Witty Pi 4 supports all Raspberry Pi models with 40-pin header, including A+, B+
 *   [Witty Pi 4 Product Page](https://www.uugear.com/product/witty-pi-4/)
 *   [Witty Pi 4 User Manual](https://www.uugear.com/doc/WittyPi4_UserManual.pdf)
 
+### UTC migration and reboot readiness (software 4.27, firmware 13)
+
+Current source targets `scheduled-rev13`: an idle-only, EEPROM-backed
+register-13/value-2 maintenance fence prevents ordinary host clients from
+interpreting an interrupted UTC migration. Revision 11/12 bundles remain
+immutable and cannot establish this fence; their legacy-mode managed migration
+is refused before mutation. Already-UTC boards remain supported.
+
+Finite SYS_UP pulses are retained during TXD reboot classification and LED
+indication. Button/protection shutdowns keep cut ownership; readiness cannot
+cancel them or renew an active scheduled contract. Software 4.27 fixes signed
+calibration encoding/display and rejects raw schedules whose full date aliases
+an earlier day-only MCU alarm. See [the contract](Firmware/scheduled-contract.md).
+
+Pinned working-tree rebuilds reproduce all three current HEX files:
+
+| Variant | Flash bytes (8192 capacity) | Flash headroom | Static RAM bytes (512 capacity) |
+| --- | --- | --- | --- |
+| Standard / Mini | 8186 | 6 | 174 |
+| L3V7 | 8148 | 44 | 174 |
+
+Static RAM excludes peak stack use. An immutable release is still required;
+this is not electrical, timing, fuse or deployment qualification.
+Internal-sensor failure still has no independent validity evidence in the host
+temperature frame, despite MCU protection safety.
+
 ### Temperature protection (software 4.26, firmware 12)
 
-The current `scheduled-rev12` profile pairs firmware **12** with software **4.26**.
+The retained `scheduled-rev12` profile pairs firmware **12** with software **4.26**.
 Temperature protection treats a failed LM75B read as no measurement: the firmware
 skips the over/below-temperature action and leaves the RTC offset unchanged for
 that pass, instead of decoding the failure as −1 °C. The menu's temperature
@@ -144,9 +170,9 @@ The manifest continues to identify the source commit used for the build. That
 artifact-only commit keeps the checkout clean and does not require another
 release; otherwise packaging would create an endless commit/release loop.
 
-This defaults to committed `HEAD`, profile `scheduled-rev12`, output `release/` and
-rebuilding all three variants. Revision 12 requires software **4.26**; revision 11
-requires **4.25**.
+This defaults to committed `HEAD`, profile `scheduled-rev13`, output `release/` and
+rebuilding all three variants. Revision 13 requires software **4.27**; revision 12
+requires **4.26**, and revision 11 requires **4.25**.
 `REF=<commit>`, `OUTPUT=/path/to/releases` and
 `ARDUINO_CLI=/path/to/arduino-cli` override the source, destination and toolchain;
 `PYTHON=/path/to/python3` selects Python. The release tool does not install packages
@@ -161,16 +187,16 @@ make release REF=d466cbc18aaea619c1f41ddb170789a661be3338 PROFILE=legacy-rev7
 Creation refuses an existing destination, including the bundled examples above.
 Use `OUTPUT=/path/to/new-release-root` for a separate export. The underlying
 `python3 tools/release.py create --ref <commit> --profile <profile>` interface
-remains available. The `scheduled-rev11` and `scheduled-rev12` profiles require
-`--rebuild` and `rebuilt-byte-identical` provenance; neither creation nor offline
-verification accepts an archived-only revision-11 or revision-12 bundle. Historical
+remains available. The `scheduled-rev11`, `scheduled-rev12` and `scheduled-rev13`
+profiles require `--rebuild` and `rebuilt-byte-identical` provenance; creation
+and offline verification reject archived-only bundles for these profiles. Historical
 profiles retain their original policy: omitting `--rebuild` archives committed
 artifacts and explicitly records `archived-not-rebuilt`, not source-to-binary
 verification. `make release` rebuilds `atomic-rev9`, `scheduled-rev10`,
-`scheduled-rev11` and `scheduled-rev12`, and archives `legacy-rev7`. Profile
-selection is an explicit maintainer review, not automatic ABI discovery. Only these
-five explicitly named protocol profiles are
-supported. Publication happens after verification; failed builds leave no final
+`scheduled-rev11`, `scheduled-rev12` and `scheduled-rev13`, and archives `legacy-rev7`.
+Profile selection is an explicit maintainer review, not automatic ABI discovery.
+Only explicitly named protocol profiles are supported.
+Publication happens after verification; failed builds leave no final
 release. Retain old directories while devices or rollback plans need them; never
 edit a published bundle or choose a board's input by "newest".
 
@@ -213,9 +239,14 @@ python3 -m unittest discover -s tools/tests -v
 python3 -m unittest discover -s flash_wittypi4_from_standaloneraspberrypi/tests -v
 ```
 
+`make check` runs all three suites, then rebuilds every variant with the real
+pinned AVR toolchain and requires the current working-tree HEX to match.
+It uses temporary outputs, never rewrites firmware, and preserves `make`'s
+existing default release behavior. Set `ARDUINO_CLI` when needed.
+
 These suites cover production firmware/host behavior and deterministic release
-fixtures, including retained trust, profile/version admission, mandatory revision-11
-and revision-12 rebuild evidence, refusal to republish a revision or pinned software
+fixtures, including retained trust, profile/version admission, mandatory revision-11,
+revision-12 and revision-13 rebuild evidence, refusal to republish a revision or pinned software
 version with changed content, unchanged historical verification, corruption, unsafe archives,
 working-tree isolation, failed-build cleanup, immutable destinations, compiler line
 endings and AVR resource limits. Synthetic build receipts in tooling tests are not
@@ -260,7 +291,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, "tools")
 from build_firmware import build_firmware
-output = Path("/tmp/wp4-rev12-build")
+output = Path("/tmp/wp4-rev13-build")
 receipt = build_firmware(Path("."), output, "arduino-cli")
 (output / "build-verification.json").write_text(json.dumps(receipt, indent=2) + "\n")
 PY

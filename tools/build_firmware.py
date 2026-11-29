@@ -1,5 +1,6 @@
 """Offline, pinned-toolchain builds for immutable Witty Pi 4 source snapshots."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -214,3 +215,26 @@ def build_firmware(source: Path, output: Path, arduino_cli: str) -> dict:
         for hex_name, artifact in artifacts.items():
             (output / hex_name).write_bytes(artifact)
     return receipt
+
+
+def main(argv=None):
+    """Check current source and all retained working-tree HEX with the real AVR toolchain."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=Path("."))
+    parser.add_argument("--arduino-cli", default="arduino-cli")
+    args = parser.parse_args(argv)
+    source = args.source.resolve()
+    with tempfile.TemporaryDirectory(prefix="wp4-source-check-") as temporary:
+        output = Path(temporary)
+        receipt = build_firmware(source, output, args.arduino_cli)
+        for variant in receipt["variants"]:
+            expected = source / variant["sketch"] / variant["hex_file"]
+            retained, _ = _hex_bytes(expected.read_bytes())
+            if retained != (output / variant["hex_file"]).read_bytes():
+                raise RuntimeError(f"Current source does not reproduce {expected}")
+    print(json.dumps(receipt, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

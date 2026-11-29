@@ -127,6 +127,7 @@ bool calendarPending();
 void calendarWrite();
 uint32_t calendarUtc(byte*);
 bool contractLocked() { return locked; }
+bool contractIdle() { return !locked; }
 struct HostBus {
   std::vector<byte> response;
   std::vector<byte> request;
@@ -142,7 +143,7 @@ void updatePowerMode() {}
 void updateRegister(byte reg, byte value) { i2cReg[reg]=value; }
 bool canTriggerAlarm() { return true; }
 void emulateButtonClick() { ++clicks; }
-void reset_rtc_alarm() {}
+void reset_rtc_alarm();
 void copyAlarm(byte);
 bool contractActive() { return locked; }
 void contractReply() {}
@@ -473,7 +474,7 @@ def shell(command, snapshot, **environment):
 
 
 
-def compile_rtc(directory, variant, scenarios):
+def compile_rtc(directory, variant, scenarios, *, watchdog=False):
     (directory / "avr").mkdir()
     (directory / "avr/io.h").write_text("")
     (directory / "Arduino.h").write_text("")
@@ -486,16 +487,29 @@ def compile_rtc(directory, variant, scenarios):
         source, re.MULTILINE))
     handlers = "\n".join(extract(source, signature) for signature in (
         "byte readFromDevice(", "byte writeToDevice(", "byte bcd2dec(",
-        "uint32_t getTimestamp(", "long getAlarmTimestamp(", "void copyAlarm(", "void processAlarmIfNeeded()",
+        "uint32_t getTimestamp(", "long getAlarmTimestamp(", "void reset_rtc_alarm()", "void copyAlarm(", "void processAlarmIfNeeded()",
         "void initializeRegisters()", "void requestEvent()", "void receiveEvent("))
     contract = (ROOT / variant / "ScheduledContract.h").read_text()
     handlers += "\n" + "\n".join(extract(contract, signature) for signature in (
         "byte calendarByte(", "boolean calendarSetByte(", "boolean calendarTrusted()", "boolean calendarPending()",
         "uint32_t calendarUtc(", "void calendarWrite()"))
+    watchdog_stubs = ""
+    if watchdog:
+        watchdog_stubs = """
+#define ISR(name) void name()
+byte ledUpTime, skipLowVoltageDetectCount;
+void ledOff() {}
+void contractPoll() {}
+void processLowVoltageIfNeeded() {}
+void detectLowVoltage() {}
+void handleTemperatureActtonsIfNeeded() {}
+void adjustRTCIfNeeded() {}
+"""
+        handlers += "\n" + extract(source, "ISR (WDT_vect)")
     cpp = directory / "rtc.cpp"
     cpp.write_text(PERIPHERAL +
         f'\n#include "{ROOT / variant / "SoftWireMaster.h"}"\n' +
-        defines + "\n" + HANDLER_STUBS + handlers + scenarios)
+        defines + "\n" + HANDLER_STUBS + watchdog_stubs + handlers + scenarios)
     binary = directory / "rtc"
     subprocess.run([
         *shlex.split(os.environ.get("CXX", "c++")), "-std=c++17", "-fsigned-char",
@@ -503,6 +517,75 @@ def compile_rtc(directory, variant, scenarios):
     return binary
 
 class RtcReads(unittest.TestCase):
+    def test_staged_wake_interruption_advances_real_alarm_and_watchdog_handlers(self):
+        scenarios = r"""
+void at(byte second) { rtc[4]=second; WDT_vect(); }
+void writeRegister(byte reg, byte value) {
+  TinyWireS.request={reg,value}; TinyWireS.index=0; receiveEvent(2);
+}
+int main() {
+  softWireMaster.begin(); rtc[3]=0xA5;
+  rtc[4]=0x05; rtc[5]=0; rtc[6]=0; rtc[7]=1;
+  i2cReg[I2C_CONF_DAY_ALARM1]=1; i2cReg[I2C_CONF_SECOND_ALARM1]=0x10;
+  // Host is interrupted after disarming, then after each retargeted byte.
+  writeRegister(I2C_CONF_DAY_ALARM1,0);
+  at(0x09); assert(!clicks && !alarm1Delayed);
+  writeRegister(I2C_CONF_SECOND_ALARM1,0x20);
+  at(0x10); assert(!clicks && !alarm1Delayed);
+  writeRegister(I2C_CONF_MINUTE_ALARM1,0);
+  at(0x11); assert(!clicks && !alarm1Delayed);
+  writeRegister(I2C_CONF_HOUR_ALARM1,0);
+  at(0x12); assert(!clicks && !alarm1Delayed);
+  writeRegister(I2C_CONF_DAY_ALARM1,1);
+  at(0x18);
+  assert(rtc[1]==0x80 && rtc[11]==0x20 && rtc[14]==1);
+  at(0x20);
+  assert(i2cReg[I2C_ALARM1_TRIGGERED] && alarm1Delayed==1 && !clicks);
+  // An identical host refresh is deliberately not replayed here: production
+  // HAL owns latch-preserving refresh. The MCU owns this delayed-wake state.
+  powerIsOn=false;
+  at(0x21); assert(alarm1Delayed==2 && !clicks);
+  at(0x22); assert(alarm1Delayed==3 && !clicks);
+  at(0x23); assert(!alarm1Delayed && clicks==1);
+  at(0x24); assert(clicks==1);
+}
+"""
+        for variant in ("WittyPi4", "WittyPi4_L3V7"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as d:
+                binary = compile_rtc(Path(d), variant, scenarios, watchdog=True)
+                subprocess.run([str(binary)], check=True)
+
+    def test_internal_temperature_failure_has_no_independent_wire_validity(self):
+        # Characterize the existing protocol limit rather than inventing a
+        # health bit or rejecting legitimate negative LM75B samples.
+        scenarios = r"""
+int main() {
+  softWireMaster.begin();
+  readErrorAt=0;
+  i2cIndex=I2C_LM75B_TEMPERATURE; requestEvent();
+  assert(TinyWireS.response==std::vector<byte>({0xff,0xff}));
+  assert(softWireMaster.available()==0);
+  std::puts("0xffff");
+}
+"""
+        for variant in ("WittyPi4", "WittyPi4_L3V7"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as d:
+                binary = compile_rtc(Path(d), variant, scenarios)
+                failed = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+                for utilities in (SOFTWARE, ROOT.parents[1] / "install/wittypi_software/utilities.sh"):
+                    source = utilities.read_text()
+                    function = extract(source, "get_temperature()") + "\n" + extract(source, "calc()")
+                    result = subprocess.run(["bash"], input=function + r"""
+I2C_BUS=1 I2C_MC_ADDRESS=8 I2C_LM75B_TEMPERATURE=50
+dynapi_require_i2c() { return 0; } # Healthy external host bus; internal LM75B failed.
+i2cget() { echo "$FAILED_SAMPLE"; }
+i2c_read() { echo "$FAILED_SAMPLE"; }
+get_temperature
+""", capture_output=True, text=True,
+                        env={**os.environ, "FAILED_SAMPLE": failed.stdout.strip(), "LC_ALL": "C"})
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("-0.125", result.stdout)
+
     def test_managed_utc_profile_is_independent_of_host_timezone_and_rejects_legacy_edits(self):
         result = shell(r'''
 i2cget() { if [[ $4 == 13 || $4 == 74 ]]; then echo 0x01; else echo 0x0b; fi; }

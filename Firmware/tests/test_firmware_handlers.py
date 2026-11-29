@@ -235,7 +235,7 @@ int main() {
 
 
 class FirmwareHandlers(unittest.TestCase):
-    def run_sketch(self, name, product_id, *flags):
+    def run_sketch(self, name, product_id, *flags, scenarios=SCENARIOS):
         source = (ROOT / name / (name + ".ino")).read_text()
         # Use production constants, not a second protocol/register mapping.
         defines = "\n".join(re.findall(
@@ -259,13 +259,75 @@ class FirmwareHandlers(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="wp4-handlers-") as directory:
             cpp = Path(directory) / "handlers.cpp"
             binary = Path(directory) / "handlers"
-            cpp.write_text(defines + "\n" + STUBS + handlers + SCENARIOS)
+            cpp.write_text(defines + "\n" + STUBS + handlers + scenarios)
             subprocess.run([
                 *shlex.split(os.environ.get("CXX", "c++")), "-std=c++17", "-fsigned-char",
                 "-Wall", "-Wextra", "-Werror", f"-DEXPECTED_ID={product_id}",
                 *flags, str(cpp), "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True)
+
+    def test_finite_managed_sysup_survives_reboot_and_led_refusal_windows(self):
+        producer = ROOT.parents[1] / "install/wittypi_software/sysup.sh"
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            gpio = directory / "gpio"
+            gpio.write_text('#!/bin/bash\nif [[ $2 == write ]]; then echo "$4" >> "$PULSES"; fi\n')
+            gpio.chmod(0o755)
+            sleep = directory / "sleep"
+            sleep.write_text("#!/bin/bash\nexit 0\n")
+            sleep.chmod(0o755)
+            pulses = directory / "pulses"
+            subprocess.run(["bash", str(producer)], check=True,
+                           env={**os.environ, "PATH": f"{directory}:/usr/bin:/bin",
+                                "PULSES": str(pulses)})
+            events = "\n".join(f"pins[PIN_SYS_UP]={int(level)}; PCINT1_vect();"
+                               for level in pulses.read_text().splitlines())
+        scenarios = SCENARIOS[:SCENARIOS.index("int main()")] + r"""
+int main() {
+  for (bool classified : {false, true}) {
+    for (bool button : {false, true}) {
+      coldBootReady();
+      txd(0); txd(1);
+      if (classified) TIM1_OVF_vect();
+""" + events + r"""
+      if (!classified) TIM1_OVF_vect();
+      ledOff();
+      assert(systemIsUp); // No third pulse: the finite producer has exited.
+      if (button) shortPress(); else txd(0);
+      assert(turningOff && !systemIsUp);
+      expectCut();
+    }
+  }
+  // A physical button before classification must own a cut, not be
+  // reclassified as the still-pending software reboot.
+  coldBootReady(); txd(0); txd(1);
+""" + events + r"""
+  shortPress();
+""" + events + r"""
+  assert(turningOff && !turnOffFromTXD && !systemIsUp);
+  expectCut();
+
+  // Preserve the product-specific protection route: standard starts shutdown
+  // directly; L3V7 delivers an emulated button to the same GPIO handler.
+  coldBootReady(); txd(0); txd(1);
+""" + events + r"""
+  i2cReg[I2C_POWER_MODE]=1; i2cReg[I2C_CONF_LOW_VOLTAGE]=35;
+#ifdef L3V7
+  assert(detectLowVoltage()==1);
+#else
+  processLowVoltageIfNeeded();
+#endif
+  finishEmulatedClick();
+  assert(turningOff && !turnOffFromTXD && !systemIsUp);
+  expectCut();
+}
+"""
+        for name, product, flags in (("WittyPi4", 0x26, ()),
+                                     ("WittyPi4", 0x36, ("-DWITTY_PI_4_MINI",)),
+                                     ("WittyPi4_L3V7", 0x37, ("-DL3V7",))):
+            with self.subTest(product=product):
+                self.run_sketch(name, product, *flags, scenarios=scenarios)
 
     def test_wittypi4(self):
         self.run_sketch("WittyPi4", 0x26)

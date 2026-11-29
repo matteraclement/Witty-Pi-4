@@ -340,7 +340,7 @@ set_vin_adjustment()
   if (( $(awk "BEGIN {print ($vinAdj >= -1.27 && $vinAdj <= 1.27)}") )); then
     local adj=$(calc $vinAdj*100)
     if (( $(awk "BEGIN {print ($adj < 0)}") )); then
-    	adj=$((255+$adj))
+    	adj=$((256+$adj))
     fi
     i2c_write ${I2C_BUS} $I2C_MC_ADDRESS $I2C_CONF_ADJ_VIN ${adj%.*}
     local setting=$(printf 'Vin adjustment set to %.2fV!\n' $vinAdj)
@@ -356,7 +356,7 @@ set_vout_adjustment()
   if (( $(awk "BEGIN {print ($voutAdj >= -1.27 && $voutAdj <= 1.27)}") )); then
     local adj=$(calc $voutAdj*100)
     if (( $(awk "BEGIN {print ($adj < 0)}") )); then
-    	adj=$((255+$adj))
+    	adj=$((256+$adj))
     fi
     i2c_write ${I2C_BUS} $I2C_MC_ADDRESS $I2C_CONF_ADJ_VOUT ${adj%.*}
     local setting=$(printf 'Vout adjustment set to %.2fV!\n' $voutAdj)
@@ -372,7 +372,7 @@ set_iout_adjustment()
   if (( $(awk "BEGIN {print ($ioutAdj >= -1.27 && $ioutAdj <= 1.27)}") )); then
     local adj=$(calc $ioutAdj*100)
     if (( $(awk "BEGIN {print ($adj < 0)}") )); then
-    	adj=$((255+$adj))
+    	adj=$((256+$adj))
     fi
     i2c_write ${I2C_BUS} $I2C_MC_ADDRESS $I2C_CONF_ADJ_IOUT ${adj%.*}
     local setting=$(printf 'Iout adjustment set to %.2fA!\n' $ioutAdj)
@@ -424,7 +424,7 @@ other_settings()
   echo -n '  [6] Vin adjustment'
   local vinAdj=$(i2c_read ${I2C_BUS} $I2C_MC_ADDRESS $I2C_CONF_ADJ_VIN)
   if [[ $vinAdj -gt 127 ]]; then
-  	vinAdj=$(calc $(($vinAdj-255))/100)
+  	vinAdj=$(calc $(($vinAdj-256))/100)
  	else
  		vinAdj=$(calc $(($vinAdj))/100)
   fi
@@ -432,7 +432,7 @@ other_settings()
   echo -n '  [7] Vout adjustment'
   local voutAdj=$(i2c_read ${I2C_BUS} $I2C_MC_ADDRESS $I2C_CONF_ADJ_VOUT)
   if [[ $voutAdj -gt 127 ]]; then
-  	voutAdj=$(calc $(($voutAdj-255))/100)
+  	voutAdj=$(calc $(($voutAdj-256))/100)
  	else
  		voutAdj=$(calc $(($voutAdj))/100)
   fi
@@ -440,7 +440,7 @@ other_settings()
   echo -n '  [8] Iout adjustment'
   local ioutAdj=$(i2c_read ${I2C_BUS} $I2C_MC_ADDRESS $I2C_CONF_ADJ_IOUT)
   if [[ $ioutAdj -gt 127 ]]; then
-  	ioutAdj=$(calc $(($ioutAdj-255))/100)
+  	ioutAdj=$(calc $(($ioutAdj-256))/100)
  	else
  		ioutAdj=$(calc $(($ioutAdj))/100)
   fi

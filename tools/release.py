@@ -72,9 +72,14 @@ PROFILES["scheduled-rev12"] = dict(
     temperature_read_failure="no protection action and no RTC offset write for that pass",
     temperature_setters="disarm, write LM75B limit as a complete two-byte word and the point, then arm",
 )
-REBUILDABLE = ("atomic-rev9", "scheduled-rev10", "scheduled-rev11", "scheduled-rev12")
-SCHEDULED_BUILD = ("scheduled-rev10", "scheduled-rev11", "scheduled-rev12")
-REBUILD_REQUIRED = ("scheduled-rev11", "scheduled-rev12")
+PROFILES["scheduled-rev13"] = dict(
+    PROFILES["scheduled-rev12"], nominal_revision=13, software_version="4.27",
+    utc_migration_fence="idle-only register 13=2 write; durable until verified UTC and action 5 publish mode 1",
+    sys_up_readiness="finite SYS_UP retained during TXD reboot classification and LED indication; manual cut ownership preserved",
+)
+REBUILDABLE = ("atomic-rev9", "scheduled-rev10", "scheduled-rev11", "scheduled-rev12", "scheduled-rev13")
+SCHEDULED_BUILD = ("scheduled-rev10", "scheduled-rev11", "scheduled-rev12", "scheduled-rev13")
+REBUILD_REQUIRED = ("scheduled-rev11", "scheduled-rev12", "scheduled-rev13")
 BUILD_FQBN = (
     "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,"
     "LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,"

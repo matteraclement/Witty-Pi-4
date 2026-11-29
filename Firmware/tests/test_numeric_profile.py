@@ -98,6 +98,78 @@ class NumericProfile(unittest.TestCase):
                     "-o", str(binary)], check=True)
                 subprocess.run([str(binary)], check=True)
 
+    def test_real_menus_roundtrip_every_signed_correction_through_mcu(self):
+        menus = (ROOT.parents[1] / "install/wittypi_software",
+                 ROOT.parent / "Software/wittypi")
+        for menu in menus:
+            functions = "\n".join(extract((menu / "wittyPi.sh").read_text(), name + "()")
+                                  for name in ("set_vin_adjustment", "set_vout_adjustment",
+                                               "set_iout_adjustment", "other_settings"))
+            functions += "\n" + extract((menu / "utilities.sh").read_text(), "calc()")
+            program = functions + r"""
+declare -A registers
+I2C_BUS=1 I2C_MC_ADDRESS=8
+I2C_CONF_ADJ_VIN=24 I2C_CONF_ADJ_VOUT=25 I2C_CONF_ADJ_IOUT=26
+firmwareRev=0
+log() { :; }
+sleep() { :; }
+i2c_write() { registers[$3]=$4; }
+i2c_read() { echo "${registers[$3]:-0}"; }
+hex2dec() { printf '%d' "$1"; }
+for ((correction=-127; correction<=127; ++correction)); do
+  value=$(awk "BEGIN {printf \"%.2f\", $correction/100}")
+  for channel in vin vout iout; do
+    set_${channel}_adjustment <<< "$value" > /dev/null
+  done
+  printf 'WIRE %d %d %d %d\n' "$correction" "${registers[24]}" "${registers[25]}" "${registers[26]}"
+  printf 'DISPLAY %d\n' "$correction"
+  other_settings <<< "" 
+done
+"""
+            # Give unrelated menu reads one ordinary register, rather than
+            # letting empty shell keys obscure the producer/consumer boundary.
+            names = set(re.findall(r"\$(I2C_CONF_\w+)", functions))
+            defaults = "\n".join(f"{name}=1" for name in names if name not in
+                                 {"I2C_CONF_ADJ_VIN", "I2C_CONF_ADJ_VOUT", "I2C_CONF_ADJ_IOUT"})
+            program = defaults + "\n" + program
+            result = subprocess.run(["bash"], input=program, capture_output=True, text=True,
+                                    timeout=60, env={**os.environ, "LC_ALL": "C"})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            wire = re.findall(r"^WIRE (-?\d+) (\d+) (\d+) (\d+)$", result.stdout, re.M)
+            self.assertEqual(len(wire), 255)
+            for variant in ("WittyPi4", "WittyPi4_L3V7"):
+                with self.subTest(menu=menu, variant=variant), tempfile.TemporaryDirectory() as d:
+                    source = (ROOT / variant / (variant + ".ino")).read_text()
+                    oracle = Path(d) / "oracle.cpp"
+                    oracle.write_text(
+                        "#include <cstdio>\n#include <cstdint>\nusing byte=unsigned char;\n"
+                        "byte i2cReg[50];\n" + extract(source, "int16_t getAdjustValue(") + r"""
+int main() {
+  int requested, vin, vout, iout;
+  while (std::scanf("%d %d %d %d", &requested, &vin, &vout, &iout)==4) {
+    for (int encoded : {vin, vout, iout}) {
+      i2cReg[24]=encoded;
+      std::printf("%d\n", getAdjustValue(24));
+    }
+  }
+}
+""")
+                    # The initializer-list is an explicit native language dependency.
+                    compiler = [*shlex.split(os.environ.get("CXX", "c++")), "-std=c++17",
+                                "-fsigned-char", "-include", "initializer_list",
+                                str(oracle), "-o", str(Path(d) / "oracle")]
+                    subprocess.run(compiler, check=True, capture_output=True, text=True)
+                    applied = subprocess.run([str(Path(d) / "oracle")],
+                        input="\n".join(" ".join(row) for row in wire), capture_output=True,
+                        text=True, check=True)
+                    self.assertEqual([int(value) for value in applied.stdout.split()],
+                                     [correction * 10 for correction in range(-127, 128)
+                                      for _ in range(3)])
+            displays = re.split(r"^DISPLAY -?\d+\n", result.stdout, flags=re.M)[1:]
+            for correction, display in zip(range(-127, 128), displays):
+                for channel, unit in (("Vin", "V"), ("Vout", "V"), ("Iout", "A")):
+                    self.assertIn(f"{channel} adjustment [{correction / 100:.2f}{unit}]", display)
+
 
 if __name__ == "__main__":
     unittest.main()

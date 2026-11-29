@@ -211,6 +211,7 @@ void contractReceive(int count);
 void contractReply();
 void contractInterrupted();
 boolean contractActive();
+inline __attribute__((always_inline)) boolean contractIdle();
 boolean calendarTrusted();
 boolean calendarPending();
 boolean contractLocked();
@@ -313,7 +314,7 @@ void initializeRegisters() {
     } 
   }
   // Capabilities belong to this firmware, not the EEPROM from an older image.
-  i2cReg[I2C_FW_REVISION] = 0x0C;
+  i2cReg[I2C_FW_REVISION] = 0x0D;
 
   // copy some EEPROM backed data to PCF85063 and LM75B
   writeToDevice(ADDRESS_LM75B, I2C_LM75B_TOS - I2C_LM75B_TEMPERATURE, &i2cReg[I2C_CONF_OVER_TEMP_POINT], 1);
@@ -620,6 +621,11 @@ void receiveEvent(int count) {
   if (TinyWireS.available()) {
     i2cIndex = TinyWireS.read();
     if (i2cIndex == 72) { contractReceive(count); return; }
+    // Revision 13 maintenance fence: never expose a half-migrated calendar.
+    if (i2cIndex == 13 && count == 2 && contractIdle()) {
+      if (TinyWireS.read() == 2) updateRegister(13, 2);
+      return;
+    }
     if (i2cIndex == I2C_RTC_RAM_BYTE) return; // Retained transaction state is readonly.
     if (i2cIndex == I2C_RTC_SECONDS) {
       if (count == 8 && !contractLocked()) calendarWrite();
@@ -795,6 +801,7 @@ ISR (PCINT1_vect) {
           if (systemIsUp && !(contractActive() && isButtonClickEmulated && i2cReg[I2C_ACTION_REASON] == REASON_ALARM2)) {
             turningOff = true;
             systemIsUp = false;
+            turnOffFromTXD = false; // A button shutdown owns its cut, even during reboot classification.
           }
         } else {
           wakeupByWatchdog = false; // will quit sleeping
@@ -809,7 +816,9 @@ ISR (PCINT1_vect) {
   }
   
   if (systemUp != lastSystemUp) {
-    if (!ledIsOn && powerIsOn && !turningOff && !systemIsUp && systemUp == 1)  {  // system is up, PCINT8
+    // A finite readiness pulse can precede reboot classification or LED clear.
+    // Preserve it, but never let SYS_UP undo a button/protection shutdown.
+    if (powerIsOn && (!turningOff || turnOffFromTXD) && !systemIsUp && systemUp == 1) {
       // clear the low-voltage shutdown flag when sys_up signal arrives
       updateRegister(I2C_LV_SHUTDOWN, 0);
     
@@ -1007,6 +1016,7 @@ void processLowVoltageIfNeeded() {
       emulateButtonClick();
       turningOff = true;
       systemIsUp = false;
+      turnOffFromTXD = false; // Low-voltage protection supersedes reboot classification.
     }
   }
 }

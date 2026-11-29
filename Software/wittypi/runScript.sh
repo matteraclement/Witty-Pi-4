@@ -62,6 +62,27 @@ extract_duration()
   echo $duration
 }
 
+# The MCU stores day/hour/minute/second, not month/year. Check the first
+# possible occurrence before discarding the requested full calendar date.
+require_first_alarm_occurrence()
+{
+  local target=$1 now day clock month candidate occurrence offset
+  now=$(current_timestamp) || return 1
+  day=$(date -d "@$target" +%d) || return 1
+  clock=$(date -d "@$target" +%H:%M:%S) || return 1
+  month=$(date -d "@$now" +%Y-%m-01) || return 1
+  for ((offset=0; offset<12; ++offset)); do
+    candidate=$(date -d "$month +$offset month" +%Y-%m) || return 1
+    occurrence=$(date -d "$candidate-$day $clock" +%s 2>/dev/null) || continue
+    if (( occurrence >= now )); then
+      if (( occurrence == target )); then return 0; fi
+      log 'Schedule date cannot be represented by the first day-only MCU alarm occurrence.'
+      return 1
+    fi
+  done
+  return 1
+}
+
 setup_off_state()
 {
   local res=$(check_sys_and_rtc_time)
@@ -69,6 +90,7 @@ setup_off_state()
     log "$res"
     return 1
   fi 
+  require_first_alarm_occurrence "$1" || return 1
   log "Schedule next startup at:  $(date -d @$1 +'%Y-%m-%d %H:%M:%S')"
   local date=$(date -d "@$1" +"%d")
   local hour=$(date -d "@$1" +"%H")
@@ -84,6 +106,7 @@ setup_on_state()
     log "$res"
     return 1
   fi 
+  require_first_alarm_occurrence "$1" || return 1
   log "Schedule next shutdown at: $(date -d @$1 +'%Y-%m-%d %H:%M:%S')"
   local date=$(date -d "@$1" +"%d")
   local hour=$(date -d "@$1" +"%H")
