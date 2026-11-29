@@ -1,0 +1,296 @@
+{
+  "artifacts": {
+    "LICENSE": {
+      "sha256": "5115b09da5646768cddd055ec1db3ee350bf0c40320e588ce10b9c2a3adf6f47",
+      "size_bytes": 1078
+    },
+    "WittyPi4.ino.hex": {
+      "sha256": "267c35d2db60e6df2f02e64340f90715fe539f4463a423ea155e137700904ee8",
+      "size_bytes": 22540
+    },
+    "WittyPi4_L3V7.ino.hex": {
+      "sha256": "76d5e93b97631dd1252d5b0de641958d621c6bc6ca52047570a80e2bf46b30e6",
+      "size_bytes": 22440
+    },
+    "WittyPi4_Mini.ino.hex": {
+      "sha256": "a1d7504b0b4f1bb45e07a7d54be83b00593be641c045f8fe202cd944c268d15e",
+      "size_bytes": 22540
+    },
+    "build-verification.json": {
+      "sha256": "674a9875182956ec3774cb9d8af2f1512d2155354fd0b6aff3928fec4ed43d4d",
+      "size_bytes": 13979
+    },
+    "source.tar.gz": {
+      "sha256": "4a772b073d600fb169e84e7c083c9ee6fb2477132690cf0a54888c74d0fdcf79",
+      "size_bytes": 164361
+    },
+    "wittypi-software.tar.gz": {
+      "sha256": "60f99095d625cf24fdd006fcf30291159253ae8768149432a7b13b43d94ad52c",
+      "size_bytes": 21339
+    }
+  },
+  "compatibility": {
+    "completion_evidence": "late host readonly-mount report; not kernel-halt evidence",
+    "nominal_revision": 13,
+    "outcome_retention": "32-slot EEPROM journal with CRC8 and commit markers",
+    "revision_source": "running image",
+    "rtc_calendar_command": "register 58, w8@0x08 (unchanged)",
+    "rtc_mutation": "rejected while scheduled contract armed or active",
+    "rtc_reads": "coherent 7-byte (minimum revision 8); trusted calendar required",
+    "rtc_time_convention": "explicit UTC profile required for scheduled contract",
+    "rtc_trust": "readonly register 74; 0=untrusted, 1=trusted; retained across reset",
+    "rtc_trust_raw_access": "virtual register 57 writes rejected",
+    "rtc_trust_repair": "independent accepted time; no ordinary RTC reads",
+    "rtc_trust_retention": "PCF85063A RAM 0x03; 0x00=pending, 0xa5=clean; verified pending before mutation; trusted only after STOP/frozen readback/run-valid verification",
+    "rtc_writes": "atomic 7-byte calendar (minimum revision 9)",
+    "shutdown_contract": "scheduled-shutdown-v1; normal 60s, emergency 120s",
+    "software_version": "4.27",
+    "sys_up_readiness": "finite SYS_UP retained during TXD reboot classification and LED indication; manual cut ownership preserved",
+    "temperature_read_failure": "no protection action and no RTC offset write for that pass",
+    "temperature_setters": "disarm, write LM75B limit as a complete two-byte word and the point, then arm",
+    "utc_migration_fence": "idle-only register 13=2 write; durable until verified UTC and action 5 publish mode 1"
+  },
+  "profile": "scheduled-rev13",
+  "project": "Witty-Pi-4",
+  "provenance": {
+    "authenticity": "Checksums detect corruption, not authenticity; consumers must pin the manifest SHA256.",
+    "binary": "unchanged committed Intel HEX blobs",
+    "build": "rebuilt-byte-identical",
+    "profile": "explicit maintainer-reviewed metadata; not automatic ABI discovery",
+    "source": "committed Git blobs; no working-tree inputs"
+  },
+  "qualification": {
+    "deployment": "not established",
+    "hardware": "not established",
+    "runtime_identity": "Product/revision does not prove an exact Git build."
+  },
+  "release_name": "wp4-4.27-fw13-affd6fdcbcfb",
+  "schema_version": 1,
+  "software_version": "4.27",
+  "source": {
+    "commit": "affd6fdcbcfb2ab48f5ee0abc73fba970d554582",
+    "commit_timestamp": 1795987530,
+    "files": {
+      "Firmware/WittyPi4/BoardPins.h": {
+        "git_blob": "16bc45b05731b7df9e1682ffe3f6019ae9283a7e",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4/BoardWire.h": {
+        "git_blob": "68c6ba56486531e2f2ad5230c236cc829f34f7bc",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4/ScheduledContract.h": {
+        "git_blob": "aa3d36a32e9d3f1cd0f96ff97ff1231b93750f59",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4/SoftIICMaster.h": {
+        "git_blob": "d2ed22a82eccd6da861f9717cf2f9a7804117ec7",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4/SoftWireMaster.h": {
+        "git_blob": "a8249fa050030f6a332bab084ddbc771eb8fc95c",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4/WittyPi4.ino": {
+        "git_blob": "0faa7ae45d9f4a1ecf24fb6c0dd9367b23effa23",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4/WittyPi4.ino.hex": {
+        "git_blob": "c3ec3677efd1104b1b05ea187888b631ed6fe057",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4/WittyPi4_Mini.ino.hex": {
+        "git_blob": "15a493de8c23e037386898b50476727415c6eb15",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_Arduino_Settings.png": {
+        "git_blob": "c49a7016fc183c898cd97f2ee590f15a055456c6",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_L3V7/BoardPins.h": {
+        "git_blob": "16bc45b05731b7df9e1682ffe3f6019ae9283a7e",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_L3V7/BoardWire.h": {
+        "git_blob": "68c6ba56486531e2f2ad5230c236cc829f34f7bc",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_L3V7/ScheduledContract.h": {
+        "git_blob": "aa3d36a32e9d3f1cd0f96ff97ff1231b93750f59",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_L3V7/SoftIICMaster.h": {
+        "git_blob": "d2ed22a82eccd6da861f9717cf2f9a7804117ec7",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_L3V7/SoftWireMaster.h": {
+        "git_blob": "a8249fa050030f6a332bab084ddbc771eb8fc95c",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_L3V7/WittyPi4_L3V7.ino": {
+        "git_blob": "a07c5834f5f88699fe49a131f58d518534363376",
+        "git_mode": "100644"
+      },
+      "Firmware/WittyPi4_L3V7/WittyPi4_L3V7.ino.hex": {
+        "git_blob": "6d50fb7afefe6e00673a426d1bf3f0406ec489df",
+        "git_mode": "100644"
+      },
+      "Firmware/scheduled-contract.md": {
+        "git_blob": "6f368c810875255a8dc8ac18a941e60af8084364",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/shutdown_contract.cpp": {
+        "git_blob": "a148e022f21bd8a65d20a3a18eae73102928c961",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_board_pins.py": {
+        "git_blob": "3e6230b5f758e796580ceee0cb25761a5dd67778",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_board_wire.py": {
+        "git_blob": "607d5b4497009c7756178754c9cd10528acd1e67",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_contract_host.py": {
+        "git_blob": "68164c4d5adf2dfe1651f2bc81961a220a0f87f5",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_firmware_handlers.py": {
+        "git_blob": "7beab85a29017056c95a92299fbd84d418cb2910",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_numeric_profile.py": {
+        "git_blob": "92c38b220c43c7ade8805b49b3750834edc2bcff",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_rtc.py": {
+        "git_blob": "4ea8bf2def216c800a839b2bcf8845423c91711b",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_schedule_horizon.py": {
+        "git_blob": "8eb2799fbbfe93ec1d74a55cb2174d298821d300",
+        "git_mode": "100644"
+      },
+      "Firmware/tests/test_shutdown_contract.py": {
+        "git_blob": "b437dd942b3152f2580d38af8dbac0fe5f8aaa30",
+        "git_mode": "100644"
+      },
+      "LICENSE": {
+        "git_blob": "e01c4a52dd90195359f2b11d605ea00112b0e0e9",
+        "git_mode": "100644"
+      },
+      "README.md": {
+        "git_blob": "bf7f8939bf571bae37dbce4d374932d7b153a84f",
+        "git_mode": "100644"
+      },
+      "Software/install.sh": {
+        "git_blob": "fdbb7978922b3654e3ed309d9f6144f9b72036f4",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/afterStartup.sh": {
+        "git_blob": "36b965f6bae7132275019d573c983e9617f8305e",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/beforeScript.sh": {
+        "git_blob": "43c8cb39827b635d6f6410f7b3a9a07b06f584f0",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/beforeShutdown.sh": {
+        "git_blob": "ebc4e1db6043855178c68492ffc9b7eb7de88bbf",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/daemon.sh": {
+        "git_blob": "2e645035542e70644aaae9d46ed87f1476812542",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/init.sh": {
+        "git_blob": "c4d6c0f34d2e43c7bb753de5a6e43afd9f227005",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/runScript.sh": {
+        "git_blob": "49770686e13d67ef12c4b5a424b1a65c3181ae2f",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/schedules/README": {
+        "git_blob": "6071a0c6ee2ff3cca18794bd7639f2d20e6ca44f",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/schedules/on_10m_every_2h.wpi": {
+        "git_blob": "56ac8917ccd6f566ae997e51722219c5a513e45e",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/schedules/on_1h_every_2d.wpi": {
+        "git_blob": "cd30cbd9a142c64339054ad098eab2334f05ed42",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/schedules/on_2m_every_3m.wpi": {
+        "git_blob": "b1ade9553db52933bb9f80f0dad3ee66ccfd5efe",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/schedules/on_30m_everyday_but_weekend.wpi": {
+        "git_blob": "b4d0c91326b79c277fc36925976d1ee928164e96",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/schedules/on_5m_every_20m.wpi": {
+        "git_blob": "9eab5a79482300fd71fb4e51c909e64b794b4aab",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/schedules/turn_on_every_hour.wpi": {
+        "git_blob": "eac5b2fbd317d98cc768d0567e712d8eeb7e9dcc",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/shutdown_contract.py": {
+        "git_blob": "5f32a6828d51079243b77f22d3b9d4093fa14df3",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/system-shutdown-contract": {
+        "git_blob": "6348a8748bce2fc1957e3799558de7014dd81fb1",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/utilities.sh": {
+        "git_blob": "ae93392cd08da07c1f4a76c0330b60d560f005eb",
+        "git_mode": "100755"
+      },
+      "Software/wittypi/wittyPi.sh": {
+        "git_blob": "f4fc71bc4b909d434917e5493cab4a726806cb05",
+        "git_mode": "100755"
+      }
+    },
+    "tree": "e78700f1197f2f5b818fbe23b53820e6c92ea04c"
+  },
+  "variants": [
+    {
+      "artifact": "WittyPi4.ino.hex",
+      "flash": {
+        "address_span_bytes": 8186,
+        "capacity_bytes": 8192,
+        "data_bytes": 8186
+      },
+      "name": "standard",
+      "product_id": "0x26",
+      "source_path": "Firmware/WittyPi4/WittyPi4.ino.hex"
+    },
+    {
+      "artifact": "WittyPi4_Mini.ino.hex",
+      "flash": {
+        "address_span_bytes": 8186,
+        "capacity_bytes": 8192,
+        "data_bytes": 8186
+      },
+      "name": "mini",
+      "product_id": "0x36",
+      "source_path": "Firmware/WittyPi4/WittyPi4_Mini.ino.hex"
+    },
+    {
+      "artifact": "WittyPi4_L3V7.ino.hex",
+      "flash": {
+        "address_span_bytes": 8148,
+        "capacity_bytes": 8192,
+        "data_bytes": 8148
+      },
+      "name": "l3v7",
+      "product_id": "0x37",
+      "source_path": "Firmware/WittyPi4_L3V7/WittyPi4_L3V7.ino.hex"
+    }
+  ]
+}

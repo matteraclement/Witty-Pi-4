@@ -1,0 +1,250 @@
+{
+  "fqbn": "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,eesave=aenable,bod=2v7,bodact=enabled,bodpd=enabled",
+  "schema_version": 1,
+  "source_commit": "affd6fdcbcfb2ab48f5ee0abc73fba970d554582",
+  "status": "verified-build",
+  "toolchain": {
+    "arduino_cli": {
+      "command": [
+        "/tmp/dynapi-arduino-cli/arduino-cli",
+        "version",
+        "--format",
+        "json"
+      ],
+      "version": "1.6.0"
+    },
+    "avr_gcc": {
+      "compiler_sha256": "202f388482ac4dee07329cdbe8889ceebd68e7164a120fca71f755b751f8837c",
+      "compiler_version": "avr-gcc (GCC) 7.3.0",
+      "path": "/tmp/dynapi-arduino-data/packages/arduino/tools/avr-gcc/7.3.0-atmel3.6.1-arduino7/bin/avr-gcc",
+      "version": "7.3.0-atmel3.6.1-arduino7"
+    },
+    "core": {
+      "id": "ATTinyCore:avr",
+      "path": "/tmp/dynapi-arduino-data/packages/ATTinyCore/hardware/avr/1.5.2",
+      "platform_sha256": "0a2d742cfd104553f1ec98d208458da80707a0baa409306103c5567786796b1d",
+      "version": "1.5.2"
+    }
+  },
+  "variants": [
+    {
+      "artifact_hex_line_endings": "LF",
+      "build_properties": [
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3"
+      ],
+      "build_stderr": "",
+      "build_stdout": "Sketch uses 8186 bytes (99%) of program storage space. Maximum is 8192 bytes.\nGlobal variables use 174 bytes (33%) of dynamic memory, leaving 338 bytes for local variables. Maximum is 512 bytes.\n",
+      "command": [
+        "/tmp/dynapi-arduino-cli/arduino-cli",
+        "compile",
+        "--fqbn",
+        "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,eesave=aenable,bod=2v7,bodact=enabled,bodpd=enabled",
+        "--clean",
+        "--build-path",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/standard",
+        "--build-property",
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "--build-property",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/source/Firmware/WittyPi4"
+      ],
+      "compiler_hex_line_endings": "CRLF",
+      "compiler_hex_sha256": "6e5d369f4bcb3a8d005557992f824ba59fcc058c9298e20a6f238082fbe1bc42",
+      "compiler_hex_size_bytes": 23054,
+      "elf_sha256": "0587f2dc127b28491065b72bb1f88ab60936b05c3d2f39ecba6e52d46fc50502",
+      "flash_bytes": 8186,
+      "flash_capacity_bytes": 8192,
+      "hex_file": "WittyPi4.ino.hex",
+      "name": "standard",
+      "product_id": "0x26",
+      "properties_command": [
+        "/tmp/dynapi-arduino-cli/arduino-cli",
+        "compile",
+        "--fqbn",
+        "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,eesave=aenable,bod=2v7,bodact=enabled,bodpd=enabled",
+        "--clean",
+        "--build-path",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/standard",
+        "--build-property",
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "--build-property",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/source/Firmware/WittyPi4",
+        "--show-properties=expanded"
+      ],
+      "ram_capacity_bytes": 512,
+      "sections": {
+        ".bss": 172,
+        ".comment": 17,
+        ".data": 2,
+        ".debug_abbrev": 3758,
+        ".debug_aranges": 360,
+        ".debug_frame": 2496,
+        ".debug_info": 19904,
+        ".debug_line": 8531,
+        ".debug_loc": 10597,
+        ".debug_ranges": 504,
+        ".debug_str": 7516,
+        ".note.gnu.avr.deviceinfo": 60,
+        ".text": 8184
+      },
+      "sha256": "267c35d2db60e6df2f02e64340f90715fe539f4463a423ea155e137700904ee8",
+      "size_bytes": 22540,
+      "size_command": [
+        "/tmp/dynapi-arduino-data/packages/arduino/tools/avr-gcc/7.3.0-atmel3.6.1-arduino7/bin/avr-size",
+        "-A",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/standard/WittyPi4.ino.elf"
+      ],
+      "size_stdout": "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/standard/WittyPi4.ino.elf  :\nsection                     size      addr\n.data                          2   8388864\n.text                       8184         0\n.bss                         172   8388866\n.comment                      17         0\n.note.gnu.avr.deviceinfo      60         0\n.debug_aranges               360         0\n.debug_info                19904         0\n.debug_abbrev               3758         0\n.debug_line                 8531         0\n.debug_frame                2496         0\n.debug_str                  7516         0\n.debug_loc                 10597         0\n.debug_ranges                504         0\nTotal                      62101\n\n\n",
+      "sketch": "Firmware/WittyPi4",
+      "static_ram_bytes": 174
+    },
+    {
+      "artifact_hex_line_endings": "LF",
+      "build_properties": [
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3 -DWITTY_PI_4_MINI"
+      ],
+      "build_stderr": "",
+      "build_stdout": "Sketch uses 8186 bytes (99%) of program storage space. Maximum is 8192 bytes.\nGlobal variables use 174 bytes (33%) of dynamic memory, leaving 338 bytes for local variables. Maximum is 512 bytes.\n",
+      "command": [
+        "/tmp/dynapi-arduino-cli/arduino-cli",
+        "compile",
+        "--fqbn",
+        "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,eesave=aenable,bod=2v7,bodact=enabled,bodpd=enabled",
+        "--clean",
+        "--build-path",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/mini",
+        "--build-property",
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "--build-property",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3 -DWITTY_PI_4_MINI",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/source/Firmware/WittyPi4"
+      ],
+      "compiler_hex_line_endings": "CRLF",
+      "compiler_hex_sha256": "eb1b64e4560a8be3db8abad07b9c27291b54101ec6cd8bc5e3050753ec64aac3",
+      "compiler_hex_size_bytes": 23054,
+      "elf_sha256": "504b07304f22ad24882cf0286ba6a74b2712465fbe336aebd66e795a1d4d30fe",
+      "flash_bytes": 8186,
+      "flash_capacity_bytes": 8192,
+      "hex_file": "WittyPi4_Mini.ino.hex",
+      "name": "mini",
+      "product_id": "0x36",
+      "properties_command": [
+        "/tmp/dynapi-arduino-cli/arduino-cli",
+        "compile",
+        "--fqbn",
+        "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,eesave=aenable,bod=2v7,bodact=enabled,bodpd=enabled",
+        "--clean",
+        "--build-path",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/mini",
+        "--build-property",
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "--build-property",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3 -DWITTY_PI_4_MINI",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/source/Firmware/WittyPi4",
+        "--show-properties=expanded"
+      ],
+      "ram_capacity_bytes": 512,
+      "sections": {
+        ".bss": 172,
+        ".comment": 17,
+        ".data": 2,
+        ".debug_abbrev": 3758,
+        ".debug_aranges": 360,
+        ".debug_frame": 2496,
+        ".debug_info": 19904,
+        ".debug_line": 8531,
+        ".debug_loc": 10597,
+        ".debug_ranges": 504,
+        ".debug_str": 7516,
+        ".note.gnu.avr.deviceinfo": 60,
+        ".text": 8184
+      },
+      "sha256": "a1d7504b0b4f1bb45e07a7d54be83b00593be641c045f8fe202cd944c268d15e",
+      "size_bytes": 22540,
+      "size_command": [
+        "/tmp/dynapi-arduino-data/packages/arduino/tools/avr-gcc/7.3.0-atmel3.6.1-arduino7/bin/avr-size",
+        "-A",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/mini/WittyPi4.ino.elf"
+      ],
+      "size_stdout": "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/mini/WittyPi4.ino.elf  :\nsection                     size      addr\n.data                          2   8388864\n.text                       8184         0\n.bss                         172   8388866\n.comment                      17         0\n.note.gnu.avr.deviceinfo      60         0\n.debug_aranges               360         0\n.debug_info                19904         0\n.debug_abbrev               3758         0\n.debug_line                 8531         0\n.debug_frame                2496         0\n.debug_str                  7516         0\n.debug_loc                 10597         0\n.debug_ranges                504         0\nTotal                      62101\n\n\n",
+      "sketch": "Firmware/WittyPi4",
+      "static_ram_bytes": 174
+    },
+    {
+      "artifact_hex_line_endings": "LF",
+      "build_properties": [
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3"
+      ],
+      "build_stderr": "",
+      "build_stdout": "Sketch uses 8148 bytes (99%) of program storage space. Maximum is 8192 bytes.\nGlobal variables use 174 bytes (33%) of dynamic memory, leaving 338 bytes for local variables. Maximum is 512 bytes.\n",
+      "command": [
+        "/tmp/dynapi-arduino-cli/arduino-cli",
+        "compile",
+        "--fqbn",
+        "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,eesave=aenable,bod=2v7,bodact=enabled,bodpd=enabled",
+        "--clean",
+        "--build-path",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/l3v7",
+        "--build-property",
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "--build-property",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/source/Firmware/WittyPi4_L3V7"
+      ],
+      "compiler_hex_line_endings": "CRLF",
+      "compiler_hex_sha256": "db95d092f82c8fbe3990a443d173e22968fd3b22fce5e7ec8e37a3ef4a2fc6a4",
+      "compiler_hex_size_bytes": 22952,
+      "elf_sha256": "807893d9d75804322ff3819a5e98824d3d33a7179c1bf5a0813e5b43c39a3ac4",
+      "flash_bytes": 8148,
+      "flash_capacity_bytes": 8192,
+      "hex_file": "WittyPi4_L3V7.ino.hex",
+      "name": "l3v7",
+      "product_id": "0x37",
+      "properties_command": [
+        "/tmp/dynapi-arduino-cli/arduino-cli",
+        "compile",
+        "--fqbn",
+        "ATTinyCore:avr:attinyx41:chip=841,clock=8internal,pinmapping=old,LTO=enable,wiremode=slave,neopixelport=porta,millis=disabled,eesave=aenable,bod=2v7,bodact=enabled,bodpd=enabled",
+        "--clean",
+        "--build-path",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/l3v7",
+        "--build-property",
+        "compiler.c.elf.extra_flags=-Wl,--relax",
+        "--build-property",
+        "compiler.cpp.extra_flags=-mcall-prologues -fno-inline-small-functions -fno-inline-functions-called-once -fno-tree-dominator-opts -finline-limit=3",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/source/Firmware/WittyPi4_L3V7",
+        "--show-properties=expanded"
+      ],
+      "ram_capacity_bytes": 512,
+      "sections": {
+        ".bss": 172,
+        ".comment": 17,
+        ".data": 2,
+        ".debug_abbrev": 3758,
+        ".debug_aranges": 360,
+        ".debug_frame": 2520,
+        ".debug_info": 19889,
+        ".debug_line": 8509,
+        ".debug_loc": 10593,
+        ".debug_ranges": 504,
+        ".debug_str": 7543,
+        ".note.gnu.avr.deviceinfo": 60,
+        ".text": 8146
+      },
+      "sha256": "76d5e93b97631dd1252d5b0de641958d621c6bc6ca52047570a80e2bf46b30e6",
+      "size_bytes": 22440,
+      "size_command": [
+        "/tmp/dynapi-arduino-data/packages/arduino/tools/avr-gcc/7.3.0-atmel3.6.1-arduino7/bin/avr-size",
+        "-A",
+        "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/l3v7/WittyPi4_L3V7.ino.elf"
+      ],
+      "size_stdout": "/workspace/dynapi/Witty-Pi-4/release/.wp4-stage-gvb8wnd4/build/.build-7ft2jber/l3v7/WittyPi4_L3V7.ino.elf  :\nsection                     size      addr\n.data                          2   8388864\n.text                       8146         0\n.bss                         172   8388866\n.comment                      17         0\n.note.gnu.avr.deviceinfo      60         0\n.debug_aranges               360         0\n.debug_info                19889         0\n.debug_abbrev               3758         0\n.debug_line                 8509         0\n.debug_frame                2520         0\n.debug_str                  7543         0\n.debug_loc                 10593         0\n.debug_ranges                504         0\nTotal                      62073\n\n\n",
+      "sketch": "Firmware/WittyPi4_L3V7",
+      "static_ram_bytes": 174
+    }
+  ]
+}
