@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -18,28 +17,59 @@ BUNDLES = sorted((FLASH.parent / "release").glob("wp4-*"), key=image_id.natural_
 BUNDLE = BUNDLES[-1]  # newest release: what the scripts flash by default
 OLDER = BUNDLES[-2]  # the image a board being updated runs
 
-# Logs every call (arguments, then a separator line). A raw flash read copies $FAKE_BOARD_IMAGE
-# (nothing is written when it is unset, like a failed read); a verify fails when $FAKE_VERIFY_FAILS is set.
-FAKE_AVRDUDE = """#!/bin/bash
-{ printf '%s\\n' "$@"; echo =====; } >> "$FAKE_AVRDUDE_LOG"
-status=0
-while [ "$#" -gt 0 ]; do
-  case $1 in
-    -C) cp "$2" "$FAKE_AVRDUDE_LOG.conf" ;;
-    -U)
-      case $2 in
-        flash:r:*) spec=${2#flash:r:}; [ -z "${FAKE_BOARD_IMAGE:-}" ] || cp "$FAKE_BOARD_IMAGE" "${spec%:*}" ;;
-        lfuse:r:*) spec=${2#lfuse:r:}; printf '\\xe2' > "${spec%:*}" ;;
-        hfuse:r:*) spec=${2#hfuse:r:}; printf '\\xdf' > "${spec%:*}" ;;
-        efuse:r:*) spec=${2#efuse:r:}; printf '\\xff' > "${spec%:*}" ;;
-        flash:v:*) [ -z "${FAKE_VERIFY_FAILS:-}" ] || status=1 ;;
-      esac
-      ;;
-  esac
-  shift
-done
-exit $status
-"""
+# A one-chip model behind the avrdude command line. $FAKE_BOARD_IMAGE is the chip's flash (unset:
+# the board cannot be read, verified or written). Reads drop trailing 0xFF like avrdude 6.3 (seen on
+# a real board: an 8190-byte image read back as 8190 bytes). A write replaces the image; verify
+# compares it with a HEX. $FAKE_WRITE_CORRUPTS makes a write store one wrong byte. Every call is
+# logged: its arguments, then a separator line.
+FAKE_AVRDUDE = """#!@PYTHON@
+import os
+import shutil
+import sys
+
+sys.path.insert(0, "@FLASH@")
+import image_id
+
+args = sys.argv[1:]
+log = os.environ["FAKE_AVRDUDE_LOG"]
+with open(log, "a") as handle:
+    handle.write("\\n".join(args) + "\\n=====\\n")
+board = os.environ.get("FAKE_BOARD_IMAGE")
+fuses = {"lfuse": b"\\xe2", "hfuse": b"\\xdf", "efuse": b"\\xff"}
+
+
+def stored():
+    return open(board, "rb").read().ljust(image_id.FLASH_BYTES, b"\\xff")
+
+
+def hex_file(path):
+    return image_id.hex_image(open(path, "rb").read())[0]
+
+
+position = 0
+while position < len(args):
+    if args[position] == "-C":
+        shutil.copy(args[position + 1], log + ".conf")
+    elif args[position] == "-U":
+        memory, operation, path = args[position + 1].split(":")[:3]
+        if operation == "r" and memory == "flash" and board:
+            open(path, "wb").write(stored().rstrip(b"\\xff"))
+        elif operation == "r" and memory in fuses:
+            open(path, "wb").write(fuses[memory])
+        elif operation == "v" and (not board or stored() != hex_file(path)):
+            print("avrdude: verification error; content mismatch", file=sys.stderr)
+            sys.exit(1)
+        elif operation == "w" and board:
+            image = bytearray(hex_file(path))
+            if os.environ.get("FAKE_WRITE_CORRUPTS"):
+                image[0] ^= 1
+            open(board, "wb").write(bytes(image).rstrip(b"\\xff"))
+    position += 1
+""".replace("@PYTHON@", sys.executable).replace("@FLASH@", str(FLASH))
+
+
+def bundle_image(bundle, variant):
+    return image_id.hex_image((bundle / ARTIFACTS[variant]).read_bytes())[0]
 
 
 class FakeAvrdudeTestCase(unittest.TestCase):
@@ -53,6 +83,7 @@ class FakeAvrdudeTestCase(unittest.TestCase):
         base = self.root / "base.conf"
         base.write_text("# base avrdude.conf\n")
         self.log = self.root / "avrdude.args"
+        self.board = self.root / "board.bin"
         self.env = dict(
             os.environ,
             AVRDUDE_CMD=str(fake),
@@ -60,18 +91,18 @@ class FakeAvrdudeTestCase(unittest.TestCase):
             FAKE_AVRDUDE_LOG=str(self.log),
         )
         self.env.pop("FAKE_BOARD_IMAGE", None)
+        self.env.pop("FAKE_WRITE_CORRUPTS", None)
 
     def board_runs(self, bundle, variant):
         """The board's flash holds that release's image of that variant."""
-        image, _ = image_id.hex_image((bundle / ARTIFACTS[variant]).read_bytes())
-        self.board_flash(image)
+        self.board_flash(bundle_image(bundle, variant))
 
     def board_flash(self, image):
-        # avrdude 6.3 drops trailing 0xFF bytes from a flash read (seen on a real board: an
-        # 8190-byte image read back as 8190 bytes), so a blank chip reads as an empty file.
-        path = self.root / "board.bin"
-        path.write_bytes(image.rstrip(b"\xff"))
-        self.env["FAKE_BOARD_IMAGE"] = str(path)
+        self.board.write_bytes(image.rstrip(b"\xff"))
+        self.env["FAKE_BOARD_IMAGE"] = str(self.board)
+
+    def assert_board_holds(self, bundle, variant):
+        self.assertEqual(self.board.read_bytes().ljust(image_id.FLASH_BYTES, b"\xff"), bundle_image(bundle, variant))
 
     def run_script(self, name, *args, stdin=""):
         return subprocess.run(
@@ -161,18 +192,21 @@ class CheckTests(FakeAvrdudeTestCase):
                 self.assertNotIn("-e", args)
                 self.assertIn(f"board   : {variant} image, firmware revision", result.stdout)
 
-    def test_failed_verify_still_says_what_the_board_runs(self):
+    def test_readable_board_that_does_not_hold_the_hex_exits_3_and_still_names_its_image(self):
         self.board_runs(BUNDLE, "standard")
-        self.env["FAKE_VERIFY_FAILS"] = "1"
         result = self.run_script("check.sh", "--mini", str(BUNDLE))
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 3)
         self.assertIn("board   : standard image", result.stdout)
+
+    def test_unreadable_board_is_not_reported_as_needing_a_flash(self):
+        result = self.run_script("check.sh", "--standard", str(BUNDLE))
+        self.assertEqual(result.returncode, 1)
 
     def test_default_bundle_is_newest(self):
         tree = self.staged_tree()
         self.board_runs(OLDER, "mini")
         result = self.run_staged(tree, "check.sh", "--mini")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 3, result.stderr)
         (args,) = self.calls()
         self.assertIn(f"flash:v:{tree / 'release' / BUNDLE.name / 'WittyPi4_Mini.ino.hex'}:i", args)
 
@@ -205,6 +239,7 @@ class FlashTests(FakeAvrdudeTestCase):
                 read, write = self.calls()
                 self.assertRegex(read[read.index("-U") + 1], r"^flash:r:.*board\.bin:r$")
                 self.assertEqual(self.writes(), [f"flash:w:{BUNDLE / ARTIFACTS[variant]}:i"])
+                self.assert_board_holds(BUNDLE, variant)
                 self.assertEqual(write[write.index("-p") + 1], "attiny841")
                 self.assertEqual(write[write.index("-c") + 1], "RasPi")
                 config = Path(str(self.log) + ".conf").read_text()
@@ -252,18 +287,23 @@ class FlashTests(FakeAvrdudeTestCase):
                 self.assertIn("board runs the mini image, not standard", result.stderr)
                 self.assert_nothing_flashed()
 
-    def test_force_flashes_other_variant_only_after_typed_confirmation(self):
+    def test_force_overrides_the_mismatch_but_not_the_typed_confirmation(self):
         self.board_runs(OLDER, "mini")
-        result = self.run_script("flash.sh", "-y", "--force", str(BUNDLE), "standard")
+        result = self.run_script("flash.sh", "--force", str(BUNDLE), "standard", stdin="")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("refusing -y", result.stderr)
         self.assert_nothing_flashed()
         result = self.run_script("flash.sh", "--force", str(BUNDLE), "standard", stdin="standard\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("replacing the mini image with standard", result.stderr)
-        self.assertEqual(self.writes(), [f"flash:w:{BUNDLE / 'WittyPi4.ino.hex'}:i"])
+        self.assert_board_holds(BUNDLE, "standard")
 
-    def test_unrecognized_or_blank_board_cannot_skip_the_confirmation(self):
+    def test_yes_with_force_flashes_without_asking(self):
+        self.board_runs(OLDER, "mini")
+        result = self.run_script("flash.sh", "-y", "--force", str(BUNDLE), "standard")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_board_holds(BUNDLE, "standard")
+
+    def test_yes_alone_refuses_a_board_that_is_not_a_released_image_of_the_variant(self):
         for label, image in (("unknown", b"\x01" * image_id.FLASH_BYTES), ("blank", b"\xff" * image_id.FLASH_BYTES)):
             with self.subTest(board=label):
                 self.log.unlink(missing_ok=True)
@@ -271,13 +311,18 @@ class FlashTests(FakeAvrdudeTestCase):
                 result = self.run_script("flash.sh", "-y", str(BUNDLE), "mini")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("refusing -y", result.stderr)
+                self.assertIn("--force", result.stderr)
                 self.assert_nothing_flashed()
                 result = self.run_script("flash.sh", str(BUNDLE), "mini", stdin="mini\n")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(self.writes(), [f"flash:w:{BUNDLE / 'WittyPi4_Mini.ino.hex'}:i"])
+                self.assert_board_holds(BUNDLE, "mini")
+                self.board_flash(image)
+                result = self.run_script("flash.sh", "-y", "--force", str(BUNDLE), "mini")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_board_holds(BUNDLE, "mini")
 
     def test_unreadable_board_is_never_flashed(self):
-        result = self.run_script("flash.sh", "-y", str(BUNDLE), "standard")
+        result = self.run_script("flash.sh", "-y", "--force", str(BUNDLE), "standard")
         self.assertNotEqual(result.returncode, 0)
         self.assert_nothing_flashed()
 
@@ -328,6 +373,101 @@ class UpdateFirmwareTests(FakeAvrdudeTestCase):
         for args in (("--mini", "--l3v7"), ("--pico",), ("--standard", str(BUNDLE), str(OLDER))):
             with self.subTest(args=args):
                 result = self.run_script("updatefirmware.sh", "-y", *args)
+                self.assertEqual(result.returncode, 2)
+                self.assert_no_avrdude()
+
+
+class OneClickTests(FakeAvrdudeTestCase):
+    """check_and_update_firmware.sh: check, flash, verify, and never ask (stdin is always empty)."""
+
+    SCRIPT = "check_and_update_firmware.sh"
+
+    def test_updates_an_older_board_in_check_flash_verify_order(self):
+        for variant in ("standard", "mini", "l3v7"):
+            with self.subTest(variant=variant):
+                self.log.unlink(missing_ok=True)
+                self.board_runs(OLDER, variant)
+                result = self.run_script(self.SCRIPT, f"--{variant}", str(BUNDLE))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                sessions = [any(a.startswith("flash:w:") for a in call) for call in self.calls()]
+                self.assertEqual(sessions, [False, False, True, False])  # check, flash.sh's read, write, verify
+                self.assertEqual(self.writes(), [f"flash:w:{BUNDLE / ARTIFACTS[variant]}:i"])
+                self.assert_board_holds(BUNDLE, variant)
+                self.assertLess(result.stdout.index("==> check"), result.stdout.index("==> flash"))
+                self.assertLess(result.stdout.index("==> flash"), result.stdout.index("==> verify"))
+                self.assertIn(f"Done: the {variant} board now runs {BUNDLE.name}", result.stdout)
+                self.assertIn(f"board   : {variant} image, firmware revision", result.stdout)
+
+    def test_board_that_already_holds_the_image_is_left_alone(self):
+        for variant in ("standard", "mini"):
+            with self.subTest(variant=variant):
+                self.log.unlink(missing_ok=True)
+                self.board_runs(BUNDLE, variant)
+                result = self.run_script(self.SCRIPT, f"--{variant}", str(BUNDLE))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(len(self.calls()), 1)
+                self.assert_nothing_flashed()
+                self.assertIn("Up to date", result.stdout)
+
+    def test_default_bundle_is_newest(self):
+        tree = self.staged_tree()
+        self.board_runs(OLDER, "mini")
+        result = self.run_staged(tree, self.SCRIPT, "--mini")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.writes(), [f"flash:w:{tree / 'release' / BUNDLE.name / 'WittyPi4_Mini.ino.hex'}:i"])
+
+    def test_another_variants_image_is_refused_unless_forced(self):
+        self.board_runs(OLDER, "mini")
+        result = self.run_script(self.SCRIPT, "--standard", str(BUNDLE))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("board runs the mini image, not standard", result.stderr)
+        self.assertNotIn("Done:", result.stdout)
+        self.assert_nothing_flashed()
+        result = self.run_script(self.SCRIPT, "--force", "--standard", str(BUNDLE))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_board_holds(BUNDLE, "standard")
+
+    def test_unrecognized_or_blank_board_is_refused_unless_forced(self):
+        for label, image in (("unknown", b"\x01" * image_id.FLASH_BYTES), ("blank", b"\xff" * image_id.FLASH_BYTES)):
+            with self.subTest(board=label):
+                self.log.unlink(missing_ok=True)
+                self.board_flash(image)
+                result = self.run_script(self.SCRIPT, "--mini", str(BUNDLE))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--force", result.stderr)
+                self.assert_nothing_flashed()
+                result = self.run_script(self.SCRIPT, "--force", "--mini", str(BUNDLE))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_board_holds(BUNDLE, "mini")
+
+    def test_unreadable_board_changes_nothing(self):
+        result = self.run_script(self.SCRIPT, "--standard", str(BUNDLE))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot check the board", result.stderr)
+        self.assert_nothing_flashed()
+
+    def test_a_flash_that_does_not_verify_is_never_reported_as_done(self):
+        self.board_runs(OLDER, "standard")
+        self.env["FAKE_WRITE_CORRUPTS"] = "1"
+        result = self.run_script(self.SCRIPT, "--standard", str(BUNDLE))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not hold", result.stderr)
+        self.assertNotIn("Done:", result.stdout)
+
+    def test_corrupt_bundle_stops_before_the_board_is_touched(self):
+        copy = self.root / BUNDLE.name
+        shutil.copytree(BUNDLE, copy)
+        hex_path = copy / "WittyPi4.ino.hex"
+        hex_path.write_bytes(hex_path.read_bytes().replace(b":", b";", 1))
+        self.board_runs(OLDER, "standard")
+        result = self.run_script(self.SCRIPT, "--standard", str(copy))
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_no_avrdude()
+
+    def test_variant_is_required_and_bad_arguments_are_rejected(self):
+        for args in ((), ("--force",), ("--mini", "--l3v7"), ("--pico",), ("--standard", str(BUNDLE), str(OLDER)), ("-y", "--standard")):
+            with self.subTest(args=args):
+                result = self.run_script(self.SCRIPT, *args)
                 self.assertEqual(result.returncode, 2)
                 self.assert_no_avrdude()
 

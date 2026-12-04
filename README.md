@@ -232,6 +232,7 @@ implements this procedure with a spare Raspberry Pi as ISP programmer: it verifi
 bundle offline, recognizes which released image the board runs now (variant and
 firmware revision), refuses to replace another variant's image, then flashes the variant
 you name (there is no default) and prints the expected identity registers.
+`check_and_update_firmware.sh` does check, flash and verify in one prompt-free step.
 It does not set the vendor fuses and the chip erase wipes EEPROM; read its README first.
 
 The complete hardware-free suites are:

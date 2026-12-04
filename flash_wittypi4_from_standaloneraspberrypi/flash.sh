@@ -6,8 +6,9 @@ set -euo pipefail
 
 usage() {
   echo "usage: flash.sh [-y] [--force] <release-dir> <standard|mini|l3v7>" >&2
-  echo "  -y       skip the typed confirmation, only when the board runs a <variant> image" >&2
-  echo "  --force  flash even though the board runs a different variant's image" >&2
+  echo "  -y       skip the typed confirmation; refused unless the board runs a <variant> image or --force is given" >&2
+  echo "  --force  flash although the board runs another variant's image or an unrecognized or blank one;" >&2
+  echo "           without -y the variant must still be typed, with -y nothing is asked" >&2
   exit 2
 }
 
@@ -58,8 +59,8 @@ fi
 echo "Chip erase wipes flash AND EEPROM: settings return to defaults and the RTC offset"
 echo "(register 37) is reset. Fuses are not changed."
 
-if [ "$assume_yes" -eq 1 ] && [ "$trusted" -ne 1 ]; then
-  die "refusing -y: the board is not confirmed to run a $variant image; run again without -y and type '$variant' to confirm"
+if [ "$assume_yes" -eq 1 ] && [ "$trusted" -ne 1 ] && [ "$force" -ne 1 ]; then
+  die "refusing -y: the board is not confirmed to run a $variant image; add --force to flash anyway, or run again without -y and type '$variant' to confirm"
 fi
 if [ "$assume_yes" -ne 1 ]; then
   read -r -p "Type '$variant' to flash: " reply || reply=

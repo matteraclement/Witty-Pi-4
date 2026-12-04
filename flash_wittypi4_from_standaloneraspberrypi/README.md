@@ -9,9 +9,10 @@ part of the release tooling and proves nothing about hardware qualification.
 
 | Script | Does |
 | --- | --- |
-| `check.sh [--standard\|--mini\|--l3v7 [release-dir]]` | Read-only link test: prints MCU signature (`0x1e9315`) and fuses, then names the image the board runs (`board   : mini image, firmware revision 12 (…)`, `flash is blank` or `image not recognized`). Writes nothing. With a variant flag it also verifies the chip's flash against that variant's HEX in the bundle (newest in `../release` unless given). |
+| `check.sh [--standard\|--mini\|--l3v7 [release-dir]]` | Read-only link test: prints MCU signature (`0x1e9315`) and fuses, then names the image the board runs (`board   : mini image, firmware revision 12 (…)`, `flash is blank` or `image not recognized`). Writes nothing. With a variant flag it also verifies the chip's flash against that variant's HEX in the bundle (newest in `../release` unless given); exit status 3 then means the board was read fine but does not hold that HEX. |
 | `flash.sh [-y] [--force] <release-dir> <standard\|mini\|l3v7>` | Runs `tools/release.py verify` on the bundle, reads and names the board's current image (see [Variant detection](#variant-detection)), shows release/variant/SHA256, asks for confirmation, then flashes the variant's HEX. |
 | `updatefirmware.sh [-y] [--force] --standard\|--mini\|--l3v7 [release-dir]` | Short form of `flash.sh`. The variant is required, there is no default; without `release-dir` it takes the newest `wp4-*` bundle in `../release`. Same verification, detection and confirmation. |
+| `check_and_update_firmware.sh [--force] --standard\|--mini\|--l3v7 [release-dir]` | One click, no prompts: `check.sh --<variant>`, then `flash.sh -y`, then `check.sh --<variant>` again. See [One click](#one-click). |
 | `raspi-gpio.conf` | The `RasPi` programmer (pins below), appended at run time to a temporary copy of `/etc/avrdude.conf`. |
 | `image_id.py`, `known-images.tsv` | Fingerprints of every published standard/Mini/L3V7 image, and the tool that matches a raw flash read against them. |
 
@@ -60,7 +61,8 @@ i2cget -y 1 0x08 37     # RTC offset
 for r in $(seq 16 49); do printf "%d " $r; i2cget -y 1 0x08 $r; done > wp4_conf_backup.txt
 ```
 
-Then on the programmer Pi, with the board wired:
+Then on the programmer Pi, with the board wired, either [one click](#one-click) or the
+steps one by one:
 
 ```sh
 cd ~/wp4/flash_wittypi4_from_standaloneraspberrypi
@@ -88,6 +90,28 @@ A revision-13 board needs software **4.27** on its host (the top-level README li
 older pairs). Also recheck clock synchronization, clean shutdown and a real wake, as the
 top-level README requires.
 
+### One click
+
+```sh
+./check_and_update_firmware.sh --standard      # or --mini / --l3v7; newest bundle unless a release-dir is given
+```
+
+It asks nothing, so record the RTC offset and settings on the host Pi first: the chip
+erase resets them without a question. It runs three steps and stops at the first failure:
+
+1. `check.sh --<variant>`: link test, fuses, the image the board runs, and a verify
+   against the bundle's HEX. If the board already holds that image it says `Up to date`
+   and stops, so a repeated run never erases settings for nothing.
+2. `flash.sh -y`: verifies the bundle offline, then writes and verifies the HEX.
+3. `check.sh --<variant>` again: the board must now hold the bundle's HEX; only then does
+   it print `Done:`.
+
+Where `flash.sh` would ask a question the script refuses instead: it flashes only a board
+that holds a released image of the variant you name (any revision). A board holding
+another variant's image, an unrecognized one or a blank one is refused with a message that
+names `--force`, which skips the check and the question together. Use it only when you
+are sure of the variant, for example a fresh chip or a board flashed with the wrong image.
+
 ### Variant detection
 
 Before it erases anything, `flash.sh` reads the chip's flash (read-only) and compares its
@@ -97,8 +121,8 @@ single byte, the product ID, so the match names both variant and firmware revisi
 | The board's flash holds | `flash.sh` does |
 | --- | --- |
 | a released image of the requested variant | continues; `-y` may skip the typed confirmation |
-| a released image of another variant | aborts. `--force` continues, but the variant name must still be typed; `-y` is refused |
-| blank flash, or an image not in the table (vendor firmware, an unreleased build) | the variant name must be typed; `-y` is refused |
+| a released image of another variant | aborts. `--force` continues, but the variant name must still be typed unless `-y` is given too |
+| blank flash, or an image not in the table (vendor firmware, an unreleased build) | the variant name must be typed; `-y` is refused unless `--force` is given too |
 
 This names the *image*, not the hardware: the ISP link carries no board ID, and a Mini
 that was once flashed with the standard image reads as `standard`. That is what `--force`
