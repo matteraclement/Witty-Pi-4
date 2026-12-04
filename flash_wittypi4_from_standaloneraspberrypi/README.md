@@ -3,16 +3,17 @@
 Programs the Witty Pi 4 MCU (ATtiny841) over ISP, using a spare Raspberry Pi whose
 GPIO header bit-bangs the programming lines through avrdude's `linuxgpio`
 programmer. It flashes the HEX images of a bundle from [`../release/`](../release/)
-after verifying that bundle offline. This is the manual, authorized ISP maintenance
-step described in the top-level README; it is not part of the release tooling and
-proves nothing about hardware qualification.
+after verifying that bundle offline and checking which image the board runs now. This is
+the manual, authorized ISP maintenance step described in the top-level README; it is not
+part of the release tooling and proves nothing about hardware qualification.
 
 | Script | Does |
 | --- | --- |
-| `check.sh [--standard\|--mini\|--l3v7 [release-dir]]` | Read-only link test: prints MCU signature (`0x1e9315`) and fuses. Writes nothing. With a variant flag it also verifies the chip's flash against that variant's HEX in the bundle (newest in `../release` unless given). |
-| `flash.sh [-y] <release-dir> <standard\|mini\|l3v7>` | Runs `tools/release.py verify` on the bundle, shows release/variant/SHA256, asks for confirmation, then flashes the variant's HEX. |
-| `updatefirmware.sh [-y] [--standard\|--mini\|--l3v7] [release-dir]` | Short form of `flash.sh`: no flag = standard board, `--mini` / `--l3v7` pick that variant; without `release-dir` it takes the newest `wp4-*` bundle in `../release`. Same verification and confirmation. |
+| `check.sh [--standard\|--mini\|--l3v7 [release-dir]]` | Read-only link test: prints MCU signature (`0x1e9315`) and fuses, then names the image the board runs (`board   : mini image, firmware revision 12 (…)`, `flash is blank` or `image not recognized`). Writes nothing. With a variant flag it also verifies the chip's flash against that variant's HEX in the bundle (newest in `../release` unless given). |
+| `flash.sh [-y] [--force] <release-dir> <standard\|mini\|l3v7>` | Runs `tools/release.py verify` on the bundle, reads and names the board's current image (see [Variant detection](#variant-detection)), shows release/variant/SHA256, asks for confirmation, then flashes the variant's HEX. |
+| `updatefirmware.sh [-y] [--force] --standard\|--mini\|--l3v7 [release-dir]` | Short form of `flash.sh`. The variant is required, there is no default; without `release-dir` it takes the newest `wp4-*` bundle in `../release`. Same verification, detection and confirmation. |
 | `raspi-gpio.conf` | The `RasPi` programmer (pins below), appended at run time to a temporary copy of `/etc/avrdude.conf`. |
+| `image_id.py`, `known-images.tsv` | Fingerprints of every published standard/Mini/L3V7 image, and the tool that matches a raw flash read against them. |
 
 The variant → HEX file and product ID mapping comes from the bundle's
 `release-manifest.json`; nothing is hardcoded per file name.
@@ -22,11 +23,14 @@ The variant → HEX file and product ID mapping comes from the bundle's
 - Raspberry Pi OS **Bullseye or older**. The vendor notes that kernel 6.5+ (Bookworm)
   removed the sysfs GPIO that avrdude's `linuxgpio` programmer uses.
 - `avrdude` 6.3 (Bullseye package), `python3`, `sudo` for the `pi` user.
-- This folder, `tools/` and the bundle copied side by side, from the repository root:
+- This folder, `tools/` and the bundle to flash copied side by side, from the repository
+  root. Older bundles are not needed on the programmer Pi: previous images are recognized
+  from `known-images.tsv`. The tests and `__pycache__` are not needed either.
 
 ```sh
-rsync -aR --exclude __pycache__ flash_wittypi4_from_standaloneraspberrypi tools \
-  release/wp4-4.26-fw12-4f7c60d444d9 pi@<programmer-host>:wp4/
+rsync -aR --delete --delete-excluded --exclude __pycache__ --exclude tests \
+  flash_wittypi4_from_standaloneraspberrypi tools pi@<programmer-host>:wp4/
+rsync -aR release/wp4-4.27-fw13-affd6fdcbcfb pi@<programmer-host>:wp4/
 ```
 
 ## Wiring
@@ -60,14 +64,15 @@ Then on the programmer Pi, with the board wired:
 
 ```sh
 cd ~/wp4/flash_wittypi4_from_standaloneraspberrypi
-./check.sh
-./updatefirmware.sh --mini                                  # newest bundle; no flag = standard, or --l3v7
-# same as: ./flash.sh ../release/wp4-4.26-fw12-4f7c60d444d9 mini
-./check.sh --mini                                           # also confirms the flash holds the Mini image
+./check.sh                          # link test; names the image the board runs now
+./updatefirmware.sh --mini          # the variant is required: --standard, --mini or --l3v7
+# same as: ./flash.sh ../release/wp4-4.27-fw13-affd6fdcbcfb mini
+./check.sh --mini                   # also confirms the flash holds the Mini image
 ```
 
-`flash.sh` stops before touching the MCU if the bundle fails verification or the
-confirmation (typing the variant name; `-y` skips it) is not given. Success is
+`flash.sh` stops before touching the MCU if the bundle fails verification, if the
+board's image cannot be read, if the board runs another variant's image, or if the
+confirmation (typing the variant name) is not given. Success is
 `… bytes of flash written` followed by `… bytes of flash verified`: avrdude reads the
 flash back and compares it with the HEX. Use the HEX of the board's own variant: a
 Mini flashed with the standard image reports product ID `0x26` instead of `0x36`.
@@ -79,8 +84,34 @@ restore the RTC offset recorded above and recheck settings:
 i2cset -y 1 0x08 37 0x77   # replace 0x77 with the value read before flashing
 ```
 
-A revision-12 board needs software **4.26** on its host; 4.25 rejects it. Also recheck
-clock synchronization, clean shutdown and a real wake, as the top-level README requires.
+A revision-13 board needs software **4.27** on its host (the top-level README lists the
+older pairs). Also recheck clock synchronization, clean shutdown and a real wake, as the
+top-level README requires.
+
+### Variant detection
+
+Before it erases anything, `flash.sh` reads the chip's flash (read-only) and compares its
+SHA-256 with `known-images.tsv`. The standard and Mini images of a release differ by a
+single byte, the product ID, so the match names both variant and firmware revision.
+
+| The board's flash holds | `flash.sh` does |
+| --- | --- |
+| a released image of the requested variant | continues; `-y` may skip the typed confirmation |
+| a released image of another variant | aborts. `--force` continues, but the variant name must still be typed; `-y` is refused |
+| blank flash, or an image not in the table (vendor firmware, an unreleased build) | the variant name must be typed; `-y` is refused |
+
+This names the *image*, not the hardware: the ISP link carries no board ID, and a Mini
+that was once flashed with the standard image reads as `standard`. That is what `--force`
+is for. To see what a running board reports, read register 0 on its host Pi
+(`i2cget -y 1 0x08 0`: `0x26` standard, `0x36` Mini, `0x37` L3V7).
+
+After publishing a release, regenerate the table from the repository root (the tests fail
+until it matches every bundle in `release/`):
+
+```sh
+python3 flash_wittypi4_from_standaloneraspberrypi/image_id.py table release/wp4-*/ \
+  > flash_wittypi4_from_standaloneraspberrypi/known-images.tsv
+```
 
 ## What is and is not changed
 
@@ -98,7 +129,7 @@ clock synchronization, clean shutdown and a real wake, as the top-level README r
 | --- | --- | --- |
 | `AVRDUDE_CMD` | `sudo avrdude` (`avrdude` as root) | Replace the avrdude command. |
 | `AVRDUDE_BASE_CONF` | `/etc/avrdude.conf` | System config that `raspi-gpio.conf` is appended to. |
-| `PYTHON` | `python3` | Interpreter for the bundle verifier. |
+| `PYTHON` | `python3` | Interpreter for the bundle verifier and `image_id.py`. |
 | `RELEASE_TOOL` | `../tools/release.py` | Bundle verifier. |
 
 The tests use a fake avrdude and need no GPIO, root or hardware:

@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Name the released Witty Pi 4 image a board runs, from a raw ATtiny841 flash read.
+
+  image_id.py identify FLASH.bin known-images.tsv   one line: kind TAB variant TAB description
+  image_id.py table BUNDLE...                       known-images.tsv content for those bundles
+
+The fingerprint is the SHA-256 of the whole 8192-byte flash with unwritten bytes as 0xFF,
+which is what the chip holds after `avrdude -U flash:w:<hex>` (chip erase, then write).
+An image that is not in the table (vendor firmware, an unreleased build) is "unknown".
+"""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+FLASH_BYTES = 8192  # ATtiny841; equals capacity_bytes in every release manifest
+ERASED = 0xFF
+TABLE_HEADER = "# sha256 of the 8192-byte flash image\tvariant\trevision\tsoftware\trelease"
+
+
+class ImageError(Exception):
+    pass
+
+
+def hex_image(data):
+    """Intel HEX bytes -> (flash image padded with 0xFF, number of data bytes)."""
+    image = bytearray([ERASED]) * FLASH_BYTES
+    covered = 0
+    eof = False
+    for number, line in enumerate(data.decode("ascii").splitlines(), 1):
+        if eof:
+            raise ImageError(f"Intel HEX data after EOF at line {number}")
+        if re.fullmatch(r":(?:[0-9A-Fa-f]{2})+", line) is None:
+            raise ImageError(f"invalid Intel HEX record at line {number}")
+        record = bytes.fromhex(line[1:])
+        if len(record) < 5 or len(record) != record[0] + 5 or sum(record) % 256:
+            raise ImageError(f"invalid Intel HEX length or checksum at line {number}")
+        size, address, kind = record[0], (record[1] << 8) | record[2], record[3]
+        if kind == 0:
+            if address + size > FLASH_BYTES:
+                raise ImageError(f"Intel HEX exceeds the {FLASH_BYTES}-byte flash at line {number}")
+            image[address:address + size] = record[4:-1]
+            covered += size
+        elif kind == 1:
+            eof = True
+        else:
+            raise ImageError(f"unsupported Intel HEX record type {kind} at line {number}")
+    if not eof:
+        raise ImageError("Intel HEX has no EOF record")
+    return bytes(image), covered
+
+
+def fingerprint(image):
+    return hashlib.sha256(image).hexdigest()
+
+
+def natural_key(path):
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", path.name)]
+
+
+def table(bundles):
+    """One row per distinct (image, variant); the earliest bundle that holds an image names it."""
+    owner = {}
+    rows = []
+    for bundle in sorted((Path(b) for b in bundles), key=natural_key):
+        manifest = json.loads((bundle / "release-manifest.json").read_text())
+        for variant in manifest["variants"]:
+            image, _ = hex_image((bundle / variant["artifact"]).read_bytes())
+            digest = fingerprint(image)
+            if owner.setdefault(digest, variant["name"]) != variant["name"]:
+                raise ImageError(f"{bundle.name}: image {digest} is both {owner[digest]} and {variant['name']}")
+            if any(row[0] == digest for row in rows):
+                continue
+            rows.append((digest, variant["name"], str(manifest["compatibility"]["nominal_revision"]),
+                         manifest["software_version"], manifest["release_name"]))
+    return "\n".join([TABLE_HEADER] + ["\t".join(row) for row in rows]) + "\n"
+
+
+def read_table(path):
+    known = {}
+    for number, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 5 or re.fullmatch(r"[0-9a-f]{64}", fields[0]) is None:
+            raise ImageError(f"{path}:{number}: malformed row")
+        known[fields[0]] = tuple(fields[1:])
+    return known
+
+
+def identify(flash_path, table_path):
+    """(kind, variant, description): kind is match, blank or unknown; variant is '-' unless match."""
+    flash = Path(flash_path).read_bytes()
+    if len(flash) != FLASH_BYTES:
+        raise ImageError(f"expected {FLASH_BYTES} bytes of flash, read {len(flash)}")
+    if flash == bytes([ERASED]) * FLASH_BYTES:
+        return "blank", "-", "flash is blank (erased)"
+    digest = fingerprint(flash)
+    known = read_table(table_path)
+    if digest not in known:
+        return "unknown", "-", f"image not recognized (sha256 {digest})"
+    variant, revision, software, release = known[digest]
+    return "match", variant, f"{variant} image, firmware revision {revision} (software {software}, {release})"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    find = commands.add_parser("identify")
+    find.add_argument("flash")
+    find.add_argument("table")
+    rows = commands.add_parser("table")
+    rows.add_argument("bundles", nargs="+")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "identify":
+            print("\t".join(identify(args.flash, args.table)))
+        else:
+            sys.stdout.write(table(args.bundles))
+    except (ImageError, OSError, KeyError, ValueError) as exc:
+        print(f"image_id: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

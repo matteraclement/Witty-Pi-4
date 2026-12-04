@@ -1,18 +1,27 @@
 #!/bin/bash
-# Verify a release bundle offline, then flash one variant through the Raspberry Pi GPIO programmer.
+# Verify a release bundle offline, check which image the board runs, then flash one variant
+# through the Raspberry Pi GPIO programmer.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 usage() {
-  echo "usage: flash.sh [-y] <release-dir> <standard|mini|l3v7>" >&2
+  echo "usage: flash.sh [-y] [--force] <release-dir> <standard|mini|l3v7>" >&2
+  echo "  -y       skip the typed confirmation, only when the board runs a <variant> image" >&2
+  echo "  --force  flash even though the board runs a different variant's image" >&2
   exit 2
 }
 
 assume_yes=0
-if [ "${1:-}" = "-y" ]; then
-  assume_yes=1
+force=0
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -y) assume_yes=1 ;;
+    --force) force=1 ;;
+    -*) usage ;;
+    *) break ;;
+  esac
   shift
-fi
+done
 [ "$#" -eq 2 ] || usage
 release=$1
 variant=$2
@@ -30,9 +39,28 @@ echo "release : $name (software $software, firmware revision $revision)"
 echo "variant : $variant (product ID $product_id)"
 echo "image   : $hex"
 echo "sha256  : $(sha256sum "$hex" | cut -d' ' -f1)"
+
+# Name what the board runs now. Only a recognized image of the same variant is trusted.
+read_board
+identify_board
+echo "board   : $board_text"
+trusted=0
+if [ "$board_kind" = match ]; then
+  if [ "$board_variant" = "$variant" ]; then
+    trusted=1
+  elif [ "$force" -eq 1 ]; then
+    echo "warning : --force: replacing the $board_variant image with $variant" >&2
+  else
+    die "the board runs the $board_variant image, not $variant (a wrong-variant image reports the wrong product ID); nothing was flashed. If this board really is a $variant, for example after a wrong flash, run again with --force"
+  fi
+fi
+
 echo "Chip erase wipes flash AND EEPROM: settings return to defaults and the RTC offset"
 echo "(register 37) is reset. Fuses are not changed."
 
+if [ "$assume_yes" -eq 1 ] && [ "$trusted" -ne 1 ]; then
+  die "refusing -y: the board is not confirmed to run a $variant image; run again without -y and type '$variant' to confirm"
+fi
 if [ "$assume_yes" -ne 1 ]; then
   read -r -p "Type '$variant' to flash: " reply || reply=
   [ "$reply" = "$variant" ] || die "aborted; nothing was flashed"

@@ -1,9 +1,12 @@
 # shellcheck shell=bash
-# Shared by check.sh and flash.sh: avrdude over the Raspberry Pi GPIO programmer.
+# Shared by check.sh and flash.sh: avrdude over the Raspberry Pi GPIO programmer, plus
+# naming the image a board runs by fingerprinting a raw flash read (image_id.py, known-images.tsv).
 
 FLASH_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PART=attiny841
 PROGRAMMER=RasPi
+IMAGE_ID=$FLASH_DIR/image_id.py
+KNOWN_IMAGES=$FLASH_DIR/known-images.tsv
 
 die() {
   echo "error: $*" >&2
@@ -72,9 +75,28 @@ build_conf() {
   WORK_DIR=$(mktemp -d)
   trap 'rm -rf "$WORK_DIR"' EXIT
   CONF=$WORK_DIR/avrdude_gpio.conf
+  BOARD_FLASH=$WORK_DIR/board.bin
   cat "$base" "$FLASH_DIR/raspi-gpio.conf" >"$CONF"
 }
 
 run_avrdude() {
   "${AVRDUDE[@]}" -p "$PART" -C "$CONF" -c "$PROGRAMMER" -v "$@"
+}
+
+# Read the board's flash into $BOARD_FLASH without printing avrdude's output unless it fails.
+read_board() {
+  local log=$WORK_DIR/read.log
+  run_avrdude -U "flash:r:$BOARD_FLASH:r" >"$log" 2>&1 || {
+    cat "$log" >&2
+    die "cannot read the board's flash; nothing was changed"
+  }
+}
+
+# Fingerprint $BOARD_FLASH against known-images.tsv. Sets board_kind (match|blank|unknown),
+# board_variant (standard|mini|l3v7 when match, else -) and board_text (a one-line description).
+identify_board() {
+  local out
+  [ -s "$BOARD_FLASH" ] || die "avrdude did not read the board's flash"
+  out=$("${PYTHON:-python3}" "$IMAGE_ID" identify "$BOARD_FLASH" "$KNOWN_IMAGES") || die "cannot identify the board's image"
+  IFS=$'\t' read -r board_kind board_variant board_text <<<"$out"
 }

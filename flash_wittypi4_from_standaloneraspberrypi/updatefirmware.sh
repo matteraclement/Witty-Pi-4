@@ -1,11 +1,12 @@
 #!/bin/bash
-# Short form of flash.sh: flash the newest bundle in ../release to a standard board, or --mini / --l3v7.
+# Short form of flash.sh: flash the newest bundle in ../release to the board variant you name.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 usage() {
-  echo "usage: updatefirmware.sh [-y] [--standard|--mini|--l3v7] [release-dir]" >&2
-  echo "  no variant flag = standard board; no release-dir = newest bundle in ../release" >&2
+  echo "usage: updatefirmware.sh [-y] [--force] --standard|--mini|--l3v7 [release-dir]" >&2
+  echo "  the board variant is required (there is no default); no release-dir = newest bundle in ../release" >&2
+  echo "  -y / --force: see flash.sh" >&2
   exit 2
 }
 
@@ -14,7 +15,8 @@ variant=
 release=
 for arg in "$@"; do
   case $arg in
-    -y) flags=(-y) ;;
+    -y) flags+=(-y) ;;
+    --force) flags+=(--force) ;;
     --standard | --mini | --l3v7)
       [ -z "$variant" ] || usage
       variant=${arg#--}
@@ -26,7 +28,7 @@ for arg in "$@"; do
       ;;
   esac
 done
-variant=${variant:-standard}
+[ -n "$variant" ] || usage
 
 [ -n "$release" ] || release=$(newest_bundle)
 
