@@ -29,6 +29,9 @@ while [ "$#" -gt 0 ]; do
     -U)
       case $2 in
         flash:r:*) spec=${2#flash:r:}; [ -z "${FAKE_BOARD_IMAGE:-}" ] || cp "$FAKE_BOARD_IMAGE" "${spec%:*}" ;;
+        lfuse:r:*) spec=${2#lfuse:r:}; printf '\\xe2' > "${spec%:*}" ;;
+        hfuse:r:*) spec=${2#hfuse:r:}; printf '\\xdf' > "${spec%:*}" ;;
+        efuse:r:*) spec=${2#efuse:r:}; printf '\\xff' > "${spec%:*}" ;;
         flash:v:*) [ -z "${FAKE_VERIFY_FAILS:-}" ] || status=1 ;;
       esac
       ;;
@@ -118,9 +121,12 @@ class CheckTests(FakeAvrdudeTestCase):
         (args,) = self.calls()
         self.assertEqual(args[args.index("-p") + 1], "attiny841")
         self.assertEqual(args[args.index("-c") + 1], "RasPi")
-        self.assertEqual([a for a in args if a == "-U"], ["-U"])
-        self.assertRegex(args[args.index("-U") + 1], r"^flash:r:.*board\.bin:r$")
+        operations = [args[i + 1] for i, a in enumerate(args) if a == "-U"]
+        self.assertEqual([op.split(":")[:2] for op in operations],
+                         [["flash", "r"], ["lfuse", "r"], ["hfuse", "r"], ["efuse", "r"]])
+        self.assertRegex(operations[0], r"^flash:r:.*board\.bin:r$")
         self.assertNotIn("-e", args)
+        self.assertIn("fuses   : E:FF H:DF L:E2", result.stdout)
         self.assertIn("board   : mini image, firmware revision", result.stdout)
         self.assertIn(OLDER.name, result.stdout)
 
@@ -148,9 +154,10 @@ class CheckTests(FakeAvrdudeTestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (args,) = self.calls()
                 operations = [args[i + 1] for i, a in enumerate(args) if a == "-U"]
-                self.assertEqual(len(operations), 2)
+                self.assertEqual([op.split(":")[:2] for op in operations],
+                                 [["flash", "r"], ["lfuse", "r"], ["hfuse", "r"], ["efuse", "r"], ["flash", "v"]])
                 self.assertRegex(operations[0], r"^flash:r:.*board\.bin:r$")
-                self.assertEqual(operations[1], f"flash:v:{BUNDLE / ARTIFACTS[variant]}:i")
+                self.assertEqual(operations[-1], f"flash:v:{BUNDLE / ARTIFACTS[variant]}:i")
                 self.assertNotIn("-e", args)
                 self.assertIn(f"board   : {variant} image, firmware revision", result.stdout)
 

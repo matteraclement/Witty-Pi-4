@@ -38,11 +38,17 @@ fi
 
 select_avrdude
 build_conf
-# One avrdude session: link test, a raw flash read to name the image, optionally the verify.
+# One avrdude session: link test, raw reads of the flash (to name the image) and of the three
+# fuse bytes, optionally the verify. avrdude prints its own fuse readout only in a session that
+# writes, so this read-only session reads the fuses itself.
 ops=(-U "flash:r:$BOARD_FLASH:r")
+for fuse in lfuse hfuse efuse; do ops+=(-U "$fuse:r:$WORK_DIR/$fuse:r"); done
 [ -z "$variant" ] || ops+=(-U "flash:v:$hex:i")
 status=0
 run_avrdude "${ops[@]}" || status=$?
+if [ -s "$WORK_DIR/lfuse" ] && [ -s "$WORK_DIR/hfuse" ] && [ -s "$WORK_DIR/efuse" ]; then
+  echo "fuses   : E:$(hex_byte "$WORK_DIR/efuse") H:$(hex_byte "$WORK_DIR/hfuse") L:$(hex_byte "$WORK_DIR/lfuse")"
+fi
 # Name the image even when the verify failed: that is when it says what the board runs instead.
 if [ "$status" -eq 0 ] || [ -f "$BOARD_FLASH" ]; then
   identify_board

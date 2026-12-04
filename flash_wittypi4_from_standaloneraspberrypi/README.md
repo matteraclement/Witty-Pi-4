@@ -120,7 +120,7 @@ python3 flash_wittypi4_from_standaloneraspberrypi/image_id.py table release/wp4-
   return to firmware defaults.
 - **Fuses are not touched.** The vendor command additionally writes `E:F5 H:DD L:E2`
   (brown-out detection at 2.7 V). `check.sh` prints the board's fuses
-  (`safemode: Fuses OK (E:.., H:.., L:..)`); compare them with those values. Setting
+  (`fuses   : E:.. H:.. L:..`); compare them with those values. Setting
   them is a deliberate step from the vendor page, not done by these scripts.
 
 ## Overrides and tests

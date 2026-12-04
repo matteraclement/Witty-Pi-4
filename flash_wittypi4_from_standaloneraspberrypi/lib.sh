@@ -100,3 +100,8 @@ identify_board() {
   out=$("${PYTHON:-python3}" "$IMAGE_ID" identify "$BOARD_FLASH" "$KNOWN_IMAGES") || die "cannot identify the board's image"
   IFS=$'\t' read -r board_kind board_variant board_text <<<"$out"
 }
+
+# One byte of a raw avrdude read as two upper-case hex digits.
+hex_byte() {
+  od -An -tx1 "$1" | tr -d ' \n' | tr 'a-f' 'A-F'
+}
