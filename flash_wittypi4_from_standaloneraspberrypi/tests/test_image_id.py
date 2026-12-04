@@ -115,12 +115,25 @@ class IdentifyTests(unittest.TestCase):
         self.assertEqual((kind, name), ("unknown", "-"))
         self.assertIn("sha256 ", text)
 
-    def test_blank_flash_is_not_a_variant(self):
-        self.assertEqual(self.identify(b"\xff" * 8192)[:2], ("blank", "-"))
+    def test_every_released_image_is_named_from_a_trimmed_read(self):
+        # avrdude 6.3 returns the flash without its trailing 0xFF bytes: a real fw7 board read as 8190 bytes.
+        for bundle in BUNDLES:
+            manifest = json.loads((bundle / "release-manifest.json").read_text())
+            for variant in manifest["variants"]:
+                with self.subTest(bundle=bundle.name, variant=variant["name"]):
+                    image, _ = image_id.hex_image((bundle / variant["artifact"]).read_bytes())
+                    self.assertLess(len(image.rstrip(b"\xff")), len(image))
+                    kind, name, _ = self.identify(image.rstrip(b"\xff"))
+                    self.assertEqual((kind, name), ("match", variant["name"]))
 
-    def test_wrong_sized_read_is_an_error(self):
+    def test_blank_flash_is_not_a_variant(self):
+        for read in (b"", b"\xff" * 8192):
+            with self.subTest(length=len(read)):
+                self.assertEqual(self.identify(read)[:2], ("blank", "-"))
+
+    def test_a_read_longer_than_the_flash_is_an_error(self):
         with self.assertRaises(image_id.ImageError):
-            self.identify(b"\xff" * 8191)
+            self.identify(b"\xff" * 8193)
 
 
 if __name__ == "__main__":

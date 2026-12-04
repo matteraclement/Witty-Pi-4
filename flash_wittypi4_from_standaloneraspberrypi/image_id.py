@@ -6,7 +6,10 @@
 
 The fingerprint is the SHA-256 of the whole 8192-byte flash with unwritten bytes as 0xFF,
 which is what the chip holds after `avrdude -U flash:w:<hex>` (chip erase, then write).
-An image that is not in the table (vendor firmware, an unreleased build) is "unknown".
+avrdude 6.3 drops trailing 0xFF bytes from a flash read (observed on a real board: 8190
+bytes for an 8190-byte image; a blank chip is expected to read as an empty file, not yet
+observed), so a shorter read is padded back with 0xFF. An image that is not in the table
+(vendor firmware, an unreleased build) is "unknown".
 """
 
 import argparse
@@ -94,8 +97,9 @@ def read_table(path):
 def identify(flash_path, table_path):
     """(kind, variant, description): kind is match, blank or unknown; variant is '-' unless match."""
     flash = Path(flash_path).read_bytes()
-    if len(flash) != FLASH_BYTES:
-        raise ImageError(f"expected {FLASH_BYTES} bytes of flash, read {len(flash)}")
+    if len(flash) > FLASH_BYTES:
+        raise ImageError(f"expected at most {FLASH_BYTES} bytes of flash, read {len(flash)}")
+    flash = flash.ljust(FLASH_BYTES, bytes([ERASED]))
     if flash == bytes([ERASED]) * FLASH_BYTES:
         return "blank", "-", "flash is blank (erased)"
     digest = fingerprint(flash)

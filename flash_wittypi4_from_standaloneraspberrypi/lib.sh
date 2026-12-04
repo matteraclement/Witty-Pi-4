@@ -96,7 +96,7 @@ read_board() {
 # board_variant (standard|mini|l3v7 when match, else -) and board_text (a one-line description).
 identify_board() {
   local out
-  [ -s "$BOARD_FLASH" ] || die "avrdude did not read the board's flash"
+  [ -f "$BOARD_FLASH" ] || die "avrdude did not read the board's flash"
   out=$("${PYTHON:-python3}" "$IMAGE_ID" identify "$BOARD_FLASH" "$KNOWN_IMAGES") || die "cannot identify the board's image"
   IFS=$'\t' read -r board_kind board_variant board_text <<<"$out"
 }

@@ -44,7 +44,7 @@ ops=(-U "flash:r:$BOARD_FLASH:r")
 status=0
 run_avrdude "${ops[@]}" || status=$?
 # Name the image even when the verify failed: that is when it says what the board runs instead.
-if [ "$status" -eq 0 ] || [ -s "$BOARD_FLASH" ]; then
+if [ "$status" -eq 0 ] || [ -f "$BOARD_FLASH" ]; then
   identify_board
   echo "board   : $board_text"
 fi

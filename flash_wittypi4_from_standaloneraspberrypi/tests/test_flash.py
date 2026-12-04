@@ -64,8 +64,10 @@ class FakeAvrdudeTestCase(unittest.TestCase):
         self.board_flash(image)
 
     def board_flash(self, image):
+        # avrdude 6.3 drops trailing 0xFF bytes from a flash read (seen on a real board: an
+        # 8190-byte image read back as 8190 bytes), so a blank chip reads as an empty file.
         path = self.root / "board.bin"
-        path.write_bytes(image)
+        path.write_bytes(image.rstrip(b"\xff"))
         self.env["FAKE_BOARD_IMAGE"] = str(path)
 
     def run_script(self, name, *args, stdin=""):
