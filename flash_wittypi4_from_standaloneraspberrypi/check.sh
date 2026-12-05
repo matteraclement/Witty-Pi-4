@@ -50,7 +50,10 @@ build_conf
 ops=(-U "flash:r:$BOARD_FLASH:r")
 for fuse in lfuse hfuse efuse; do ops+=(-U "$fuse:r:$WORK_DIR/$fuse:r"); done
 ops+=("${CROSS_CHECK_OPS[@]}")
-run_avrdude "${ops[@]}" || die "avrdude failed (see above); nothing was changed"
+run_avrdude "${ops[@]}" || {
+  diagnose_link
+  die "avrdude failed (see above); nothing was changed"
+}
 require_link_held
 echo "fuses   : E:$(hex_byte "$WORK_DIR/efuse") H:$(hex_byte "$WORK_DIR/hfuse") L:$(hex_byte "$WORK_DIR/lfuse")"
 identify_board

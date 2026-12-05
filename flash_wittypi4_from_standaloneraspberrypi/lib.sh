@@ -76,8 +76,13 @@ select_avrdude() {
 # unless an avrdude is running. $GPIO_SYSFS is overridden by the tests.
 GPIO_SYSFS=${GPIO_SYSFS:-/sys/class/gpio}
 
+isp_pin() {
+  sed -n -E "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*([0-9]+);.*\$/\\1/p" "$FLASH_DIR/raspi-gpio.conf"
+}
+
 isp_pins() {
-  sed -n -E 's/^[[:space:]]*(reset|sck|mosi|miso)[[:space:]]*=[[:space:]]*([0-9]+);.*$/\2/p' "$FLASH_DIR/raspi-gpio.conf"
+  local name
+  for name in reset sck mosi miso; do isp_pin "$name"; done
 }
 
 # Append $1 to the sysfs file $2, with sudo when the plain write is not allowed.
@@ -99,6 +104,26 @@ release_gpios() {
     fi
   done
   [ "${#released[@]}" -eq 0 ] || echo "note    : released GPIO ${released[*]}, left exported by an avrdude that was killed" >&2
+}
+
+# avrdude's "device not responding" does not say why. A powered board pulls RESET up through its own
+# pull-up, so with the Pi's pull-down on that pin it reads 1; reading 0 means no powered board is on
+# that wire. Needs raspi-gpio (Raspberry Pi OS); says nothing without it.
+diagnose_link() {
+  local reset level
+  command -v raspi-gpio >/dev/null || return 0
+  if command -v pgrep >/dev/null && pgrep -x avrdude >/dev/null; then
+    return 0
+  fi
+  reset=$(isp_pin reset)
+  raspi-gpio set "$reset" ip pd 2>/dev/null || return 0
+  sleep 0.2
+  level=$(raspi-gpio get "$reset" 2>/dev/null | sed -n 's/.* level=\([01]\).*/\1/p')
+  case $level in
+    0) echo "hint    : RESET (GPIO $reset) reads low with the Pi's pull-down, so no powered board pulls it up: the board is unpowered or its RESET wire is not connected" >&2 ;;
+    1) echo "hint    : RESET (GPIO $reset) is pulled up, so a powered board is on that wire: check the SCK, MISO and MOSI wires" >&2 ;;
+  esac
+  return 0
 }
 
 # avrdude -C replaces the system config, so append the RasPi programmer to a copy of it.
@@ -150,6 +175,7 @@ read_board() {
   local log=$WORK_DIR/read.log
   run_avrdude -U "flash:r:$BOARD_FLASH:r" "${CROSS_CHECK_OPS[@]}" >"$log" 2>&1 || {
     cat "$log" >&2
+    diagnose_link
     die "cannot read the board's flash; nothing was changed"
   }
   require_link_held

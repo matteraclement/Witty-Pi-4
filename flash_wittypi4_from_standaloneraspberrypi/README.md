@@ -166,6 +166,16 @@ for p in 12 18 23 24; do
 done
 ```
 
+### Device not responding
+
+`avrdude: AVR device not responding` means nothing answered the programming-enable command.
+`check.sh` and `flash.sh` then probe the RESET pin with `raspi-gpio` and print a `hint`. A
+powered board pulls RESET high through its own pull-up, so with the Pi's pull-down on that pin
+it reads 1: when it reads 0, no powered board is on that wire (the board is unpowered or the
+RESET wire is loose), and when it reads 1 the board is there and the SCK, MISO or MOSI wire
+is the suspect. The hint needs `raspi-gpio` (Raspberry Pi OS has it); without it nothing is
+printed.
+
 ## What is and is not changed
 
 - Flash is rewritten; EEPROM is erased as a side effect of the chip erase (the

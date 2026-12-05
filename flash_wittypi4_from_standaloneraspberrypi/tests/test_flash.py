@@ -81,6 +81,15 @@ while position < len(args):
 """.replace("@PYTHON@", sys.executable).replace("@FLASH@", str(FLASH))
 
 
+# raspi-gpio as the scripts use it to probe RESET after a failure: only the level it reports matters,
+# $FAKE_RESET_LEVEL (default low). Always first on PATH, so a test run on a Raspberry Pi never
+# touches the real pins.
+FAKE_RASPI_GPIO = """#!/bin/sh
+[ "$1" = get ] && echo "GPIO $2: level=${FAKE_RESET_LEVEL:-0} fsel=0 func=INPUT pull=DOWN"
+exit 0
+"""
+
+
 def bundle_image(bundle, variant):
     return image_id.hex_image((bundle / ARTIFACTS[variant]).read_bytes())[0]
 
@@ -97,6 +106,9 @@ class FakeAvrdudeTestCase(unittest.TestCase):
         base.write_text("# base avrdude.conf\n")
         self.log = self.root / "avrdude.args"
         self.board = self.root / "board.bin"
+        (self.root / "bin").mkdir()
+        (self.root / "bin" / "raspi-gpio").write_text(FAKE_RASPI_GPIO)
+        (self.root / "bin" / "raspi-gpio").chmod(0o755)
         # A fake sysfs GPIO directory: the scripts release leftover ISP pin exports here, never in the real /sys.
         self.gpio = self.root / "gpio"
         self.gpio.mkdir()
@@ -107,11 +119,13 @@ class FakeAvrdudeTestCase(unittest.TestCase):
             AVRDUDE_BASE_CONF=str(base),
             FAKE_AVRDUDE_LOG=str(self.log),
             GPIO_SYSFS=str(self.gpio),
+            PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
         )
         self.env.pop("FAKE_BOARD_IMAGE", None)
         self.env.pop("FAKE_WRITE_CORRUPTS", None)
         self.env.pop("FAKE_LINK_DROPS", None)
         self.env.pop("FAKE_EXPORTS", None)
+        self.env.pop("FAKE_RESET_LEVEL", None)
 
     def export_pins(self, *pins):
         """Leave these pins exported, as an avrdude that was killed does."""
@@ -266,6 +280,16 @@ class CheckTests(FakeAvrdudeTestCase):
         self.assertIn("released GPIO 12 24 23 18", result.stderr)
         self.assertEqual(self.unexported(), ["12", "24", "23", "18"])
 
+    def test_a_board_that_does_not_answer_is_diagnosed_from_the_reset_pin(self):
+        # A powered board pulls RESET up, so the Pi's pull-down on it reads high; low means nothing is there.
+        for level, hint in (("0", "no powered board pulls it up"), ("1", "a powered board is on that wire")):
+            with self.subTest(reset_level=level):
+                self.env["FAKE_RESET_LEVEL"] = level
+                result = self.run_script("check.sh")  # no board: avrdude does not answer
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("RESET (GPIO 12)", result.stderr)
+                self.assertIn(hint, result.stderr)
+
     def test_default_bundle_is_newest(self):
         tree = self.staged_tree()
         self.board_runs(OLDER, "mini")
@@ -397,6 +421,7 @@ class FlashTests(FakeAvrdudeTestCase):
         result = self.run_script("flash.sh", "-y", "--force", str(BUNDLE), "standard")
         self.assertNotEqual(result.returncode, 0)
         self.assert_nothing_flashed()
+        self.assertIn("RESET (GPIO 12)", result.stderr)
 
     def test_a_link_that_drops_during_the_read_is_never_flashed(self):
         self.board_runs(OLDER, "mini")
