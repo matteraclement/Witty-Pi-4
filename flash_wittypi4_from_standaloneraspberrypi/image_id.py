@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Name the released Witty Pi 4 image a board runs, from a raw ATtiny841 flash read.
+"""Name the Witty Pi 4 image a board runs, from a raw ATtiny841 flash read.
 
-  image_id.py identify FLASH.bin known-images.tsv   one line: kind TAB variant TAB description
+  image_id.py identify FLASH.bin known-images.tsv vendor-images.tsv
+                                                    one line: kind TAB variant TAB description
   image_id.py matches FLASH.bin IMAGE.hex           yes if the flash read equals the HEX image, else no
   image_id.py table BUNDLE...                       known-images.tsv content for those bundles
 
@@ -9,8 +10,10 @@ The fingerprint is the SHA-256 of the whole 8192-byte flash with unwritten bytes
 which is what the chip holds after `avrdude -U flash:w:<hex>` (chip erase, then write).
 avrdude 6.3 drops trailing 0xFF bytes from a flash read (observed on a real board: 8190
 bytes for an 8190-byte image; a blank chip is expected to read as an empty file, not yet
-observed), so a shorter read is padded back with 0xFF. An image that is not in the table
-(vendor firmware, an unreleased build) is "unknown".
+observed), so a shorter read is padded back with 0xFF. known-images.tsv names the images of
+the release bundles; vendor-images.tsv names the images UUGear published in this repository's
+history before them (what a board never flashed with a bundle holds: one standard board read
+as UUGear revision 5). Any other image (an unreleased build) is "unknown".
 """
 
 import argparse
@@ -83,13 +86,14 @@ def table(bundles):
     return "\n".join([TABLE_HEADER] + ["\t".join(row) for row in rows]) + "\n"
 
 
-def read_table(path):
+def read_table(path, columns=5):
+    """{sha256: the other fields} of a fingerprint table whose rows have that many columns."""
     known = {}
     for number, line in enumerate(Path(path).read_text().splitlines(), 1):
         if not line or line.startswith("#"):
             continue
         fields = line.split("\t")
-        if len(fields) != 5 or re.fullmatch(r"[0-9a-f]{64}", fields[0]) is None:
+        if len(fields) != columns or re.fullmatch(r"[0-9a-f]{64}", fields[0]) is None:
             raise ImageError(f"{path}:{number}: malformed row")
         known[fields[0]] = tuple(fields[1:])
     return known
@@ -108,17 +112,21 @@ def matches(flash_path, hex_path):
     return read_flash(flash_path) == hex_image(Path(hex_path).read_bytes())[0]
 
 
-def identify(flash_path, table_path):
+def identify(flash_path, table_path, vendor_path):
     """(kind, variant, description): kind is match, blank or unknown; variant is '-' unless match."""
     flash = read_flash(flash_path)
     if flash == bytes([ERASED]) * FLASH_BYTES:
         return "blank", "-", "flash is blank (erased)"
     digest = fingerprint(flash)
     known = read_table(table_path)
-    if digest not in known:
-        return "unknown", "-", f"image not recognized (sha256 {digest})"
-    variant, revision, software, release = known[digest]
-    return "match", variant, f"{variant} image, firmware revision {revision} (software {software}, {release})"
+    if digest in known:
+        variant, revision, software, release = known[digest]
+        return "match", variant, f"{variant} image, firmware revision {revision} (software {software}, {release})"
+    vendor = read_table(vendor_path, columns=4)
+    if digest in vendor:
+        variant, revision, commit = vendor[digest]
+        return "match", variant, f"{variant} image, UUGear firmware revision {revision} (vendor commit {commit[:7]})"
+    return "unknown", "-", f"image not recognized (sha256 {digest})"
 
 
 def main(argv=None):
@@ -127,6 +135,7 @@ def main(argv=None):
     find = commands.add_parser("identify")
     find.add_argument("flash")
     find.add_argument("table")
+    find.add_argument("vendor")
     same = commands.add_parser("matches")
     same.add_argument("flash")
     same.add_argument("hex")
@@ -135,7 +144,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "identify":
-            print("\t".join(identify(args.flash, args.table)))
+            print("\t".join(identify(args.flash, args.table, args.vendor)))
         elif args.command == "matches":
             print("yes" if matches(args.flash, args.hex) else "no")
         else:

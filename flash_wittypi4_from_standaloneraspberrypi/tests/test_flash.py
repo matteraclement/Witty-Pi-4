@@ -94,6 +94,20 @@ def bundle_image(bundle, variant):
     return image_id.hex_image((bundle / ARTIFACTS[variant]).read_bytes())[0]
 
 
+UUGEAR_HEX = {"standard": "Firmware/WittyPi4/WittyPi4.ino.hex", "mini": "Firmware/WittyPi4/WittyPi4_Mini.ino.hex",
+              "l3v7": "Firmware/WittyPi4_L3V7/WittyPi4_L3V7.ino.hex"}
+
+
+def uugear_image(test, commit, variant):
+    """The image UUGear published for that variant at that commit of this repository's history."""
+    try:
+        data = subprocess.run(["git", "-C", str(FLASH.parent), "show", f"{commit}:{UUGEAR_HEX[variant]}"],
+                              capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        test.skipTest("needs the repository's git history (UUGear commits)")
+    return image_id.hex_image(data)[0]
+
+
 class FakeAvrdudeTestCase(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -547,6 +561,21 @@ class OneClickTests(FakeAvrdudeTestCase):
                 result = self.run_script(self.SCRIPT, "--force", "--mini", str(BUNDLE))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assert_board_holds(BUNDLE, "mini")
+
+    def test_a_board_with_uugear_factory_firmware_is_updated_without_force(self):
+        # A new standard board read as UUGear's revision-5 image (vendor commit a8f6bd5) and was refused
+        # without --force while that image was missing from the tables.
+        self.board_flash(uugear_image(self, "a8f6bd5", "standard"))
+        result = self.run_script(self.SCRIPT, "--standard", str(BUNDLE))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("board   : standard image, UUGear firmware revision 5", result.stdout)
+        self.assert_board_holds(BUNDLE, "standard")
+        self.log.unlink()
+        self.board_flash(uugear_image(self, "a8f6bd5", "mini"))
+        result = self.run_script(self.SCRIPT, "--standard", str(BUNDLE))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("board runs the mini image, not standard", result.stderr)
+        self.assert_nothing_flashed()
 
     def test_unreadable_board_changes_nothing(self):
         result = self.run_script(self.SCRIPT, "--standard", str(BUNDLE))

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,9 @@ import release  # noqa: E402
 
 BUNDLES = sorted((FLASH.parent / "release").glob("wp4-*"), key=image_id.natural_key)
 TABLE = FLASH / "known-images.tsv"
+VENDOR_TABLE = FLASH / "vendor-images.tsv"
+UUGEAR_HEX = {"standard": "Firmware/WittyPi4/WittyPi4.ino.hex", "mini": "Firmware/WittyPi4/WittyPi4_Mini.ino.hex",
+              "l3v7": "Firmware/WittyPi4_L3V7/WittyPi4_L3V7.ino.hex"}
 
 
 def record(address, kind, payload=b""):
@@ -95,7 +99,7 @@ class IdentifyTests(unittest.TestCase):
 
     def identify(self, image):
         self.path.write_bytes(image)
-        return image_id.identify(self.path, TABLE)
+        return image_id.identify(self.path, TABLE, VENDOR_TABLE)
 
     def test_released_image_is_named_with_variant_and_revision(self):
         newest = BUNDLES[-1]
@@ -106,6 +110,23 @@ class IdentifyTests(unittest.TestCase):
             self.assertEqual((kind, name), ("match", variant["name"]))
             self.assertIn(f"firmware revision {manifest['compatibility']['nominal_revision']}", text)
             self.assertIn(newest.name, text)
+
+    def test_every_uugear_image_is_named_from_the_hex_its_commit_published(self):
+        # vendor-images.tsv is checked against git history: each row's commit holds that variant's HEX.
+        vendor = image_id.read_table(VENDOR_TABLE, columns=4)
+        self.assertFalse(vendor.keys() & image_id.read_table(TABLE).keys(), "a released image is named by its release")
+        for digest, (variant, revision, commit) in vendor.items():
+            with self.subTest(commit=commit[:7], variant=variant):
+                try:
+                    data = subprocess.run(["git", "-C", str(FLASH.parent), "show", f"{commit}:{UUGEAR_HEX[variant]}"],
+                                          capture_output=True, check=True).stdout
+                except (OSError, subprocess.CalledProcessError):
+                    self.skipTest("needs the repository's git history (UUGear commits)")
+                image, _ = image_id.hex_image(data)
+                self.assertEqual(image_id.fingerprint(image), digest)
+                kind, name, text = self.identify(image.rstrip(b"\xff"))
+                self.assertEqual((kind, name), ("match", variant))
+                self.assertIn(f"UUGear firmware revision {revision} (vendor commit {commit[:7]})", text)
 
     def test_one_changed_byte_is_not_recognized(self):
         image, _ = image_id.hex_image((BUNDLES[-1] / "WittyPi4_Mini.ino.hex").read_bytes())

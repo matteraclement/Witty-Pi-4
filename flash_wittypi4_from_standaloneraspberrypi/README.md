@@ -14,7 +14,7 @@ part of the release tooling and proves nothing about hardware qualification.
 | `updatefirmware.sh [-y] [--force] --standard\|--mini\|--l3v7 [release-dir]` | Short form of `flash.sh`. The variant is required, there is no default; without `release-dir` it takes the newest `wp4-*` bundle in `../release`. Same verification, detection and confirmation. |
 | `check_and_update_firmware.sh [--force] --standard\|--mini\|--l3v7 [release-dir]` | One click, no prompts: `check.sh --<variant>`, then `flash.sh -y`, then `check.sh --<variant>` again. See [One click](#one-click). |
 | `raspi-gpio.conf` | The `RasPi` programmer (pins below), appended at run time to a temporary copy of `/etc/avrdude.conf`. |
-| `image_id.py`, `known-images.tsv` | Fingerprints of every published standard/Mini/L3V7 image, and the tool that matches a raw flash read against them. |
+| `image_id.py`, `known-images.tsv`, `vendor-images.tsv` | Fingerprints of every standard/Mini/L3V7 image of the release bundles and of every one UUGear published before them, and the tool that matches a raw flash read against them. |
 
 The variant → HEX file and product ID mapping comes from the bundle's
 `release-manifest.json`; nothing is hardcoded per file name.
@@ -26,7 +26,7 @@ The variant → HEX file and product ID mapping comes from the bundle's
 - `avrdude` 6.3 (Bullseye package), `python3`, `sudo` for the `pi` user.
 - This folder, `tools/` and the bundle to flash copied side by side, from the repository
   root. Older bundles are not needed on the programmer Pi: previous images are recognized
-  from `known-images.tsv`. The tests and `__pycache__` are not needed either.
+  from `known-images.tsv` and `vendor-images.tsv`. The tests and `__pycache__` are not needed either.
 
 ```sh
 rsync -aR --delete --delete-excluded --exclude __pycache__ --exclude tests \
@@ -107,30 +107,35 @@ erase resets them without a question. It runs three steps and stops at the first
    it print `Done:`.
 
 Where `flash.sh` would ask a question the script refuses instead: it flashes only a board
-that holds a released image of the variant you name (any revision). A board holding
-another variant's image, an unrecognized one or a blank one is refused with a message that
-names `--force`, which skips the check and the question together. Use it only when you
-are sure of the variant, for example a fresh chip or a board flashed with the wrong image.
+that holds a released or UUGear image of the variant you name (any revision; a board never
+flashed here holds a UUGear image). A board holding another variant's image, an
+unrecognized one or a blank one is refused with a message that names `--force`, which
+skips the check and the question together. Use it only when you are sure of the variant,
+for example a fresh chip or a board flashed with the wrong image.
 
 ### Variant detection
 
 Before it erases anything, `flash.sh` reads the chip's flash (read-only) and compares its
-SHA-256 with `known-images.tsv`. The standard and Mini images of a release differ by a
-single byte, the product ID, so the match names both variant and firmware revision.
+SHA-256 with `known-images.tsv` (the release bundles) and `vendor-images.tsv` (the images
+UUGear published in this repository's history, revisions 1 to 7, which is what a board
+that was never flashed here carries: one such standard board read as `standard image, UUGear firmware revision 5`).
+The standard and Mini images of a release differ by a single byte, the product ID, so the
+match names both variant and firmware revision.
 
 | The board's flash holds | `flash.sh` does |
 | --- | --- |
-| a released image of the requested variant | continues; `-y` may skip the typed confirmation |
-| a released image of another variant | aborts. `--force` continues, but the variant name must still be typed unless `-y` is given too |
-| blank flash, or an image not in the table (vendor firmware, an unreleased build) | the variant name must be typed; `-y` is refused unless `--force` is given too |
+| a released or UUGear image of the requested variant | continues; `-y` may skip the typed confirmation |
+| a released or UUGear image of another variant | aborts. `--force` continues, but the variant name must still be typed unless `-y` is given too |
+| blank flash, or an image in neither table (an unreleased build) | the variant name must be typed; `-y` is refused unless `--force` is given too |
 
 This names the *image*, not the hardware: the ISP link carries no board ID, and a Mini
 that was once flashed with the standard image reads as `standard`. That is what `--force`
 is for. To see what a running board reports, read register 0 on its host Pi
 (`i2cget -y 1 0x08 0`: `0x26` standard, `0x36` Mini, `0x37` L3V7).
 
-After publishing a release, regenerate the table from the repository root (the tests fail
-until it matches every bundle in `release/`):
+After publishing a release, regenerate `known-images.tsv` from the repository root (the tests
+fail until it matches every bundle in `release/`). `vendor-images.tsv` does not change: the
+tests check each row against the HEX its UUGear commit holds.
 
 ```sh
 python3 flash_wittypi4_from_standaloneraspberrypi/image_id.py table release/wp4-*/ \
