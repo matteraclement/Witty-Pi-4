@@ -68,12 +68,50 @@ select_avrdude() {
   command -v "${AVRDUDE[@]: -1}" >/dev/null || die "${AVRDUDE[*]: -1} not found; install avrdude"
 }
 
+# The linuxgpio programmer exports the ISP pins through sysfs and, when it closes, sets them back to
+# inputs and unexports them. An avrdude that is killed (Ctrl-C at a prompt, a dropped ssh session)
+# skips that: every later run stops at "Can't export GPIO 12, already exported/busy?" until the Pi
+# reboots, and the pins stay driven, RESET low, which holds the board in reset.
+# release_gpios does what the missing close would have done for the pins raspi-gpio.conf names,
+# unless an avrdude is running. $GPIO_SYSFS is overridden by the tests.
+GPIO_SYSFS=${GPIO_SYSFS:-/sys/class/gpio}
+
+isp_pins() {
+  sed -n -E 's/^[[:space:]]*(reset|sck|mosi|miso)[[:space:]]*=[[:space:]]*([0-9]+);.*$/\2/p' "$FLASH_DIR/raspi-gpio.conf"
+}
+
+# Append $1 to the sysfs file $2, with sudo when the plain write is not allowed.
+gpio_write() {
+  { printf '%s\n' "$1" >>"$2"; } 2>/dev/null || printf '%s\n' "$1" | sudo tee -a "$2" >/dev/null 2>&1
+}
+
+release_gpios() {
+  local pin released=()
+  if command -v pgrep >/dev/null && pgrep -x avrdude >/dev/null; then
+    return 0
+  fi
+  for pin in $(isp_pins); do
+    [ -e "$GPIO_SYSFS/gpio$pin" ] || continue
+    if gpio_write in "$GPIO_SYSFS/gpio$pin/direction" && gpio_write "$pin" "$GPIO_SYSFS/unexport"; then
+      released+=("$pin")
+    else
+      echo "warning : cannot release GPIO $pin, left exported by an avrdude that was killed" >&2
+    fi
+  done
+  [ "${#released[@]}" -eq 0 ] || echo "note    : released GPIO ${released[*]}, left exported by an avrdude that was killed" >&2
+}
+
 # avrdude -C replaces the system config, so append the RasPi programmer to a copy of it.
+# Also arranges for leftover GPIO exports to be released now and on every way out, Ctrl-C included.
 build_conf() {
   local base=${AVRDUDE_BASE_CONF:-/etc/avrdude.conf}
   [ -r "$base" ] || die "cannot read $base (set AVRDUDE_BASE_CONF)"
   WORK_DIR=$(mktemp -d)
-  trap 'rm -rf "$WORK_DIR"' EXIT
+  trap 'release_gpios; rm -rf "$WORK_DIR"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  release_gpios
   CONF=$WORK_DIR/avrdude_gpio.conf
   BOARD_FLASH=$WORK_DIR/board.bin
   SIGNATURE_FILE=$WORK_DIR/signature

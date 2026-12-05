@@ -149,6 +149,23 @@ pads are underneath the MCU), keep the wires short, power the board steadily and
 A flash written over a dropping link can leave pages erased or wrong; the final check of the
 one-click script reports it, and running the script again rewrites the chip.
 
+### After a killed run
+
+A killed avrdude (Ctrl-C, a dropped ssh session, `kill`) never closes the programmer: its
+GPIOs stay exported and driven, so every later run stops at `Can't export GPIO 12, already
+exported/busy?` until the Pi is rebooted, and RESET stays low, which holds the board in
+reset (it does not answer on I2C). `check.sh` and `flash.sh` release the ISP pins named in
+`raspi-gpio.conf` (inputs, unexported) when they start and again on every way out, Ctrl-C
+included, and print `note    : released GPIO …` when they had to. They leave the pins alone
+while an avrdude is running. By hand:
+
+```sh
+for p in 12 18 23 24; do
+  echo in | sudo tee /sys/class/gpio/gpio$p/direction
+  echo $p | sudo tee /sys/class/gpio/unexport
+done
+```
+
 ## What is and is not changed
 
 - Flash is rewritten; EEPROM is erased as a side effect of the chip erase (the

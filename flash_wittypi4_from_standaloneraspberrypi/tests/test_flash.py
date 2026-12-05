@@ -23,8 +23,9 @@ OLDER = BUNDLES[-2]  # the image a board being updated runs
 # $FAKE_WRITE_CORRUPTS makes it store one wrong byte. $FAKE_LINK_DROPS models a link that drops in
 # the middle of a session, which avrdude 6.3 does not report as a failure (a real board then read
 # 0x00 where its flash holds code, and 0xFF for every fuse): "dead" = after the first flash read
-# every read is garbage, "glitch" = only the second flash read is. Every call is logged: its
-# arguments, then a separator line.
+# every read is garbage, "glitch" = only the second flash read is. $FAKE_EXPORTS lists pins the
+# process leaves exported in $GPIO_SYSFS, as an avrdude that was killed does. Every call is logged:
+# its arguments, then a separator line.
 FAKE_AVRDUDE = """#!@PYTHON@
 import os
 import shutil
@@ -37,6 +38,8 @@ args = sys.argv[1:]
 log = os.environ["FAKE_AVRDUDE_LOG"]
 with open(log, "a") as handle:
     handle.write("\\n".join(args) + "\\n=====\\n")
+for pin in os.environ.get("FAKE_EXPORTS", "").split():
+    os.makedirs(os.path.join(os.environ["GPIO_SYSFS"], "gpio" + pin), exist_ok=True)
 board = os.environ.get("FAKE_BOARD_IMAGE")
 if not board:
     print("avrdude: AVR device not responding", file=sys.stderr)
@@ -94,15 +97,30 @@ class FakeAvrdudeTestCase(unittest.TestCase):
         base.write_text("# base avrdude.conf\n")
         self.log = self.root / "avrdude.args"
         self.board = self.root / "board.bin"
+        # A fake sysfs GPIO directory: the scripts release leftover ISP pin exports here, never in the real /sys.
+        self.gpio = self.root / "gpio"
+        self.gpio.mkdir()
+        (self.gpio / "unexport").touch()
         self.env = dict(
             os.environ,
             AVRDUDE_CMD=str(fake),
             AVRDUDE_BASE_CONF=str(base),
             FAKE_AVRDUDE_LOG=str(self.log),
+            GPIO_SYSFS=str(self.gpio),
         )
         self.env.pop("FAKE_BOARD_IMAGE", None)
         self.env.pop("FAKE_WRITE_CORRUPTS", None)
         self.env.pop("FAKE_LINK_DROPS", None)
+        self.env.pop("FAKE_EXPORTS", None)
+
+    def export_pins(self, *pins):
+        """Leave these pins exported, as an avrdude that was killed does."""
+        for pin in pins:
+            (self.gpio / f"gpio{pin}").mkdir()
+            (self.gpio / f"gpio{pin}" / "direction").touch()
+
+    def unexported(self):
+        return (self.gpio / "unexport").read_text().split()
 
     def board_runs(self, bundle, variant):
         """The board's flash holds that release's image of that variant."""
@@ -228,6 +246,25 @@ class CheckTests(FakeAvrdudeTestCase):
                     self.assertIn(message, result.stderr)
                     self.assertNotIn("board   :", result.stdout)
                     self.assertNotIn("fuses   :", result.stdout)
+
+    def test_pins_left_exported_by_a_killed_avrdude_are_released_before_the_session(self):
+        # A killed avrdude never unexports its pins, and the next run stops at "already exported/busy".
+        self.export_pins(12, 24, 5)  # 5 is not an ISP pin
+        self.board_runs(OLDER, "mini")
+        result = self.run_script("check.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("released GPIO 12 24", result.stderr)
+        self.assertEqual(self.unexported()[:2], ["12", "24"])
+        self.assertEqual(set(self.unexported()), {"12", "24"})
+        self.assertIn("in", (self.gpio / "gpio12" / "direction").read_text().split())
+        self.assertEqual((self.gpio / "gpio5" / "direction").read_text(), "")
+
+    def test_pins_a_failed_session_leaves_exported_are_released_on_the_way_out(self):
+        self.env["FAKE_EXPORTS"] = "12 24 23 18"
+        result = self.run_script("check.sh")  # no board: avrdude fails
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("released GPIO 12 24 23 18", result.stderr)
+        self.assertEqual(self.unexported(), ["12", "24", "23", "18"])
 
     def test_default_bundle_is_newest(self):
         tree = self.staged_tree()
