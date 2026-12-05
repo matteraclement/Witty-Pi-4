@@ -2,6 +2,7 @@
 """Name the released Witty Pi 4 image a board runs, from a raw ATtiny841 flash read.
 
   image_id.py identify FLASH.bin known-images.tsv   one line: kind TAB variant TAB description
+  image_id.py matches FLASH.bin IMAGE.hex           yes if the flash read equals the HEX image, else no
   image_id.py table BUNDLE...                       known-images.tsv content for those bundles
 
 The fingerprint is the SHA-256 of the whole 8192-byte flash with unwritten bytes as 0xFF,
@@ -94,12 +95,22 @@ def read_table(path):
     return known
 
 
-def identify(flash_path, table_path):
-    """(kind, variant, description): kind is match, blank or unknown; variant is '-' unless match."""
-    flash = Path(flash_path).read_bytes()
+def read_flash(path):
+    """A raw flash read padded back to the whole 8192 bytes with 0xFF."""
+    flash = Path(path).read_bytes()
     if len(flash) > FLASH_BYTES:
         raise ImageError(f"expected at most {FLASH_BYTES} bytes of flash, read {len(flash)}")
-    flash = flash.ljust(FLASH_BYTES, bytes([ERASED]))
+    return flash.ljust(FLASH_BYTES, bytes([ERASED]))
+
+
+def matches(flash_path, hex_path):
+    """The flash read equals the whole image the HEX leaves on a chip (unwritten bytes are 0xFF)."""
+    return read_flash(flash_path) == hex_image(Path(hex_path).read_bytes())[0]
+
+
+def identify(flash_path, table_path):
+    """(kind, variant, description): kind is match, blank or unknown; variant is '-' unless match."""
+    flash = read_flash(flash_path)
     if flash == bytes([ERASED]) * FLASH_BYTES:
         return "blank", "-", "flash is blank (erased)"
     digest = fingerprint(flash)
@@ -116,12 +127,17 @@ def main(argv=None):
     find = commands.add_parser("identify")
     find.add_argument("flash")
     find.add_argument("table")
+    same = commands.add_parser("matches")
+    same.add_argument("flash")
+    same.add_argument("hex")
     rows = commands.add_parser("table")
     rows.add_argument("bundles", nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.command == "identify":
             print("\t".join(identify(args.flash, args.table)))
+        elif args.command == "matches":
+            print("yes" if matches(args.flash, args.hex) else "no")
         else:
             sys.stdout.write(table(args.bundles))
     except (ImageError, OSError, KeyError, ValueError) as exc:

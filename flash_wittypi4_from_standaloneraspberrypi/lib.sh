@@ -76,20 +76,45 @@ build_conf() {
   trap 'rm -rf "$WORK_DIR"' EXIT
   CONF=$WORK_DIR/avrdude_gpio.conf
   BOARD_FLASH=$WORK_DIR/board.bin
+  SIGNATURE_FILE=$WORK_DIR/signature
+  BOARD_FLASH_2=$WORK_DIR/board2.bin
+  # Appended to every session whose reads must be trusted; see require_link_held.
+  CROSS_CHECK_OPS=(-U "flash:r:$BOARD_FLASH_2:r" -U "signature:r:$SIGNATURE_FILE:r")
   cat "$base" "$FLASH_DIR/raspi-gpio.conf" >"$CONF"
 }
 
+# -u turns avrdude's safemode off. Safemode snapshots the fuses and, on a terminal, offers at exit to
+# write them back when they "changed". A link that drops mid-session reads every fuse as 0xFF, so it
+# offers to rewrite fuses that never changed. These scripts never touch the fuses.
 run_avrdude() {
-  "${AVRDUDE[@]}" -p "$PART" -C "$CONF" -c "$PROGRAMMER" -v "$@"
+  "${AVRDUDE[@]}" -p "$PART" -C "$CONF" -c "$PROGRAMMER" -u -v "$@"
 }
 
-# Read the board's flash into $BOARD_FLASH without printing avrdude's output unless it fails.
+# avrdude 6.3 does not fail when the chip stops answering in the middle of a session: a dead link
+# just reads as 0x00 or 0xFF. So a session that must be trusted reads the flash into $BOARD_FLASH,
+# then does its other operations, then runs "${CROSS_CHECK_OPS[@]}" (a second flash read and the
+# signature). require_link_held accepts it only if the chip still answered at the end and both
+# reads agree.
+SIGNATURE_HEX=1E9315 # ATtiny841, bytes 1E 93 15
+
+require_link_held() {
+  local signature hint="check the RESET, SCK, MISO, MOSI, VCC and GND contacts and the board's power"
+  signature=$(hex_byte "$SIGNATURE_FILE" 2>/dev/null) || signature=
+  [ "$signature" = "$SIGNATURE_HEX" ] ||
+    die "the chip stopped answering during the session (last signature read: ${signature:-none}, expected $SIGNATURE_HEX); nothing was changed; $hint"
+  cmp -s "$BOARD_FLASH" "$BOARD_FLASH_2" ||
+    die "two reads of the flash disagree, so the link is unreliable; nothing was changed; $hint"
+}
+
+# Read the board's flash into $BOARD_FLASH without printing avrdude's output unless it fails, and
+# refuse a read the link did not hold for.
 read_board() {
   local log=$WORK_DIR/read.log
-  run_avrdude -U "flash:r:$BOARD_FLASH:r" >"$log" 2>&1 || {
+  run_avrdude -U "flash:r:$BOARD_FLASH:r" "${CROSS_CHECK_OPS[@]}" >"$log" 2>&1 || {
     cat "$log" >&2
     die "cannot read the board's flash; nothing was changed"
   }
+  require_link_held
 }
 
 # Fingerprint $BOARD_FLASH against known-images.tsv. Sets board_kind (match|blank|unknown),

@@ -9,8 +9,8 @@ part of the release tooling and proves nothing about hardware qualification.
 
 | Script | Does |
 | --- | --- |
-| `check.sh [--standard\|--mini\|--l3v7 [release-dir]]` | Read-only link test: prints MCU signature (`0x1e9315`) and fuses, then names the image the board runs (`board   : mini image, firmware revision 12 (…)`, `flash is blank` or `image not recognized`). Writes nothing. With a variant flag it also verifies the chip's flash against that variant's HEX in the bundle (newest in `../release` unless given); exit status 3 then means the board was read fine but does not hold that HEX. |
-| `flash.sh [-y] [--force] <release-dir> <standard\|mini\|l3v7>` | Runs `tools/release.py verify` on the bundle, reads and names the board's current image (see [Variant detection](#variant-detection)), shows release/variant/SHA256, asks for confirmation, then flashes the variant's HEX. |
+| `check.sh [--standard\|--mini\|--l3v7 [release-dir]]` | Read-only link test: prints MCU signature (`0x1e9315`) and fuses, then names the image the board runs (`board   : mini image, firmware revision 12 (…)`, `flash is blank` or `image not recognized`). Writes nothing, and never touches the fuses (avrdude's safemode is off). The flash is read twice and the signature last; a link that drops mid-session is an error (exit status 1, see [If the link drops](#if-the-link-drops)), never a verdict. With a variant flag it also compares the chip's flash with that variant's HEX in the bundle (newest in `../release` unless given); exit status 3 then means the board was read fine but does not hold that HEX. |
+| `flash.sh [-y] [--force] <release-dir> <standard\|mini\|l3v7>` | Runs `tools/release.py verify` on the bundle, reads and names the board's current image with the same cross-checked read (see [Variant detection](#variant-detection)), shows release/variant/SHA256, asks for confirmation, then flashes the variant's HEX. |
 | `updatefirmware.sh [-y] [--force] --standard\|--mini\|--l3v7 [release-dir]` | Short form of `flash.sh`. The variant is required, there is no default; without `release-dir` it takes the newest `wp4-*` bundle in `../release`. Same verification, detection and confirmation. |
 | `check_and_update_firmware.sh [--force] --standard\|--mini\|--l3v7 [release-dir]` | One click, no prompts: `check.sh --<variant>`, then `flash.sh -y`, then `check.sh --<variant>` again. See [One click](#one-click). |
 | `raspi-gpio.conf` | The `RasPi` programmer (pins below), appended at run time to a temporary copy of `/etc/avrdude.conf`. |
@@ -137,6 +137,18 @@ python3 flash_wittypi4_from_standaloneraspberrypi/image_id.py table release/wp4-
   > flash_wittypi4_from_standaloneraspberrypi/known-images.tsv
 ```
 
+### If the link drops
+
+avrdude 6.3 does not fail when the chip stops answering in the middle of a session: it reads
+`0x00` or `0xFF` instead. `check.sh` and `flash.sh` therefore read the flash twice and the
+signature last, and accept the session only if the chip still answered (`1E9315`) and both
+reads agree. Otherwise they stop before writing anything, with `the chip stopped answering
+during the session` or `two reads of the flash disagree`. That points at the wiring or the
+board's power, not at the image: re-seat RESET, SCK, MISO, MOSI, VCC and GND (on the Mini the
+pads are underneath the MCU), keep the wires short, power the board steadily and run again.
+A flash written over a dropping link can leave pages erased or wrong; the final check of the
+one-click script reports it, and running the script again rewrites the chip.
+
 ## What is and is not changed
 
 - Flash is rewritten; EEPROM is erased as a side effect of the chip erase (the
@@ -145,7 +157,8 @@ python3 flash_wittypi4_from_standaloneraspberrypi/image_id.py table release/wp4-
 - **Fuses are not touched.** The vendor command additionally writes `E:F5 H:DD L:E2`
   (brown-out detection at 2.7 V). `check.sh` prints the board's fuses
   (`fuses   : E:.. H:.. L:..`); compare them with those values. Setting
-  them is a deliberate step from the vendor page, not done by these scripts.
+  them is a deliberate step from the vendor page, not done by these scripts. avrdude runs
+  with `-u` (safemode off), so it never reads the fuses back and offers to rewrite them.
 
 ## Overrides and tests
 

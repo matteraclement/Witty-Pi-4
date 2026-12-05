@@ -18,10 +18,13 @@ BUNDLE = BUNDLES[-1]  # newest release: what the scripts flash by default
 OLDER = BUNDLES[-2]  # the image a board being updated runs
 
 # A one-chip model behind the avrdude command line. $FAKE_BOARD_IMAGE is the chip's flash (unset:
-# the board cannot be read, verified or written). Reads drop trailing 0xFF like avrdude 6.3 (seen on
-# a real board: an 8190-byte image read back as 8190 bytes). A write replaces the image; verify
-# compares it with a HEX. $FAKE_WRITE_CORRUPTS makes a write store one wrong byte. Every call is
-# logged: its arguments, then a separator line.
+# the chip does not answer and avrdude fails at once). Reads drop trailing 0xFF like avrdude 6.3
+# (seen on a real board: an 8190-byte image read back as 8190 bytes). A write replaces the image;
+# $FAKE_WRITE_CORRUPTS makes it store one wrong byte. $FAKE_LINK_DROPS models a link that drops in
+# the middle of a session, which avrdude 6.3 does not report as a failure (a real board then read
+# 0x00 where its flash holds code, and 0xFF for every fuse): "dead" = after the first flash read
+# every read is garbage, "glitch" = only the second flash read is. Every call is logged: its
+# arguments, then a separator line.
 FAKE_AVRDUDE = """#!@PYTHON@
 import os
 import shutil
@@ -35,6 +38,10 @@ log = os.environ["FAKE_AVRDUDE_LOG"]
 with open(log, "a") as handle:
     handle.write("\\n".join(args) + "\\n=====\\n")
 board = os.environ.get("FAKE_BOARD_IMAGE")
+if not board:
+    print("avrdude: AVR device not responding", file=sys.stderr)
+    sys.exit(1)
+drops = os.environ.get("FAKE_LINK_DROPS")
 fuses = {"lfuse": b"\\xe2", "hfuse": b"\\xdf", "efuse": b"\\xff"}
 
 
@@ -46,20 +53,23 @@ def hex_file(path):
     return image_id.hex_image(open(path, "rb").read())[0]
 
 
+flash_reads = 0
 position = 0
 while position < len(args):
     if args[position] == "-C":
         shutil.copy(args[position + 1], log + ".conf")
     elif args[position] == "-U":
         memory, operation, path = args[position + 1].split(":")[:3]
-        if operation == "r" and memory == "flash" and board:
-            open(path, "wb").write(stored().rstrip(b"\\xff"))
+        dead = drops == "dead" and flash_reads > 0
+        if operation == "r" and memory == "flash":
+            flash_reads += 1
+            garbage = (drops == "dead" and flash_reads > 1) or (drops == "glitch" and flash_reads == 2)
+            open(path, "wb").write(b"\\x00" * image_id.FLASH_BYTES if garbage else stored().rstrip(b"\\xff"))
         elif operation == "r" and memory in fuses:
-            open(path, "wb").write(fuses[memory])
-        elif operation == "v" and (not board or stored() != hex_file(path)):
-            print("avrdude: verification error; content mismatch", file=sys.stderr)
-            sys.exit(1)
-        elif operation == "w" and board:
+            open(path, "wb").write(b"\\xff" if dead else fuses[memory])
+        elif operation == "r" and memory == "signature":
+            open(path, "wb").write(b"\\xff" * 3 if dead else b"\\x1e\\x93\\x15")
+        elif operation == "w":
             image = bytearray(hex_file(path))
             if os.environ.get("FAKE_WRITE_CORRUPTS"):
                 image[0] ^= 1
@@ -92,6 +102,7 @@ class FakeAvrdudeTestCase(unittest.TestCase):
         )
         self.env.pop("FAKE_BOARD_IMAGE", None)
         self.env.pop("FAKE_WRITE_CORRUPTS", None)
+        self.env.pop("FAKE_LINK_DROPS", None)
 
     def board_runs(self, bundle, variant):
         """The board's flash holds that release's image of that variant."""
@@ -145,6 +156,9 @@ class FakeAvrdudeTestCase(unittest.TestCase):
 class CheckTests(FakeAvrdudeTestCase):
     """check.sh: link test plus naming the image; it never writes."""
 
+    # Flash twice and the signature last: the cross-check of lib.sh's require_link_held.
+    SESSION = [["flash", "r"], ["lfuse", "r"], ["hfuse", "r"], ["efuse", "r"], ["flash", "r"], ["signature", "r"]]
+
     def test_names_the_image_with_one_read_only_session(self):
         self.board_runs(OLDER, "mini")
         result = self.run_script("check.sh")
@@ -153,9 +167,9 @@ class CheckTests(FakeAvrdudeTestCase):
         self.assertEqual(args[args.index("-p") + 1], "attiny841")
         self.assertEqual(args[args.index("-c") + 1], "RasPi")
         operations = [args[i + 1] for i, a in enumerate(args) if a == "-U"]
-        self.assertEqual([op.split(":")[:2] for op in operations],
-                         [["flash", "r"], ["lfuse", "r"], ["hfuse", "r"], ["efuse", "r"]])
+        self.assertEqual([op.split(":")[:2] for op in operations], self.SESSION)
         self.assertRegex(operations[0], r"^flash:r:.*board\.bin:r$")
+        self.assertRegex(operations[-1], r"^signature:r:.*:r$")
         self.assertNotIn("-e", args)
         self.assertIn("fuses   : E:FF H:DF L:E2", result.stdout)
         self.assertIn("board   : mini image, firmware revision", result.stdout)
@@ -174,9 +188,9 @@ class CheckTests(FakeAvrdudeTestCase):
     def test_unreadable_flash_is_an_error(self):
         result = self.run_script("check.sh")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("did not read the board's flash", result.stderr)
+        self.assertIn("avrdude failed", result.stderr)
 
-    def test_variant_flag_reads_and_verifies_in_one_session(self):
+    def test_variant_flag_compares_with_the_hex_in_the_same_read_only_session(self):
         for variant in ("standard", "mini", "l3v7"):
             with self.subTest(variant=variant):
                 self.log.unlink(missing_ok=True)
@@ -185,30 +199,42 @@ class CheckTests(FakeAvrdudeTestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (args,) = self.calls()
                 operations = [args[i + 1] for i, a in enumerate(args) if a == "-U"]
-                self.assertEqual([op.split(":")[:2] for op in operations],
-                                 [["flash", "r"], ["lfuse", "r"], ["hfuse", "r"], ["efuse", "r"], ["flash", "v"]])
-                self.assertRegex(operations[0], r"^flash:r:.*board\.bin:r$")
-                self.assertEqual(operations[-1], f"flash:v:{BUNDLE / ARTIFACTS[variant]}:i")
+                self.assertEqual([op.split(":")[:2] for op in operations], self.SESSION)
                 self.assertNotIn("-e", args)
                 self.assertIn(f"board   : {variant} image, firmware revision", result.stdout)
+                self.assertIn("verify  : the flash holds this image", result.stdout)
 
     def test_readable_board_that_does_not_hold_the_hex_exits_3_and_still_names_its_image(self):
         self.board_runs(BUNDLE, "standard")
         result = self.run_script("check.sh", "--mini", str(BUNDLE))
         self.assertEqual(result.returncode, 3)
         self.assertIn("board   : standard image", result.stdout)
+        self.assertIn("verify  : the flash differs from this image", result.stdout)
 
     def test_unreadable_board_is_not_reported_as_needing_a_flash(self):
         result = self.run_script("check.sh", "--standard", str(BUNDLE))
         self.assertEqual(result.returncode, 1)
+
+    def test_a_link_that_drops_mid_session_is_an_error_not_a_verdict(self):
+        # avrdude 6.3 reports no failure here. Exit 3 would mean "flash it": the one-click script would
+        # then write to a board whose link is failing.
+        self.board_runs(OLDER, "mini")
+        for drops, message in (("dead", "stopped answering"), ("glitch", "two reads of the flash disagree")):
+            for flags in ((), ("--mini", str(BUNDLE))):
+                with self.subTest(drops=drops, flags=flags):
+                    self.env["FAKE_LINK_DROPS"] = drops
+                    result = self.run_script("check.sh", *flags)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(message, result.stderr)
+                    self.assertNotIn("board   :", result.stdout)
+                    self.assertNotIn("fuses   :", result.stdout)
 
     def test_default_bundle_is_newest(self):
         tree = self.staged_tree()
         self.board_runs(OLDER, "mini")
         result = self.run_staged(tree, "check.sh", "--mini")
         self.assertEqual(result.returncode, 3, result.stderr)
-        (args,) = self.calls()
-        self.assertIn(f"flash:v:{tree / 'release' / BUNDLE.name / 'WittyPi4_Mini.ino.hex'}:i", args)
+        self.assertIn(f"image   : {tree / 'release' / BUNDLE.name / 'WittyPi4_Mini.ino.hex'}", result.stdout)
 
     def test_corrupt_image_is_never_compared(self):
         copy = self.root / BUNDLE.name
@@ -246,6 +272,15 @@ class FlashTests(FakeAvrdudeTestCase):
                 self.assertIn("# base avrdude.conf", config)
                 self.assertIn('id = "RasPi";', config)
                 self.assertIn("reset = 12;", config)
+
+    def test_no_session_leaves_avrdude_safemode_on(self):
+        # Safemode on a terminal offers to rewrite fuses after a flaky read; these scripts never touch fuses.
+        self.board_runs(OLDER, "mini")
+        self.run_script("check.sh", "--mini", str(BUNDLE))
+        self.run_script("flash.sh", "-y", str(BUNDLE), "mini")
+        calls = self.calls()
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(all("-u" in call for call in calls), calls)
 
     def test_corrupt_image_is_never_flashed(self):
         self.board_runs(OLDER, "standard")
@@ -325,6 +360,17 @@ class FlashTests(FakeAvrdudeTestCase):
         result = self.run_script("flash.sh", "-y", "--force", str(BUNDLE), "standard")
         self.assertNotEqual(result.returncode, 0)
         self.assert_nothing_flashed()
+
+    def test_a_link_that_drops_during_the_read_is_never_flashed(self):
+        self.board_runs(OLDER, "mini")
+        for drops in ("dead", "glitch"):
+            with self.subTest(drops=drops):
+                self.log.unlink(missing_ok=True)
+                self.env["FAKE_LINK_DROPS"] = drops
+                result = self.run_script("flash.sh", "-y", "--force", str(BUNDLE), "mini")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(len(self.calls()), 1)
+                self.assert_nothing_flashed()
 
 
 class UpdateFirmwareTests(FakeAvrdudeTestCase):
@@ -445,6 +491,17 @@ class OneClickTests(FakeAvrdudeTestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot check the board", result.stderr)
         self.assert_nothing_flashed()
+
+    def test_a_link_that_drops_in_the_check_is_not_taken_for_a_board_to_flash(self):
+        self.board_runs(OLDER, "mini")
+        for drops in ("dead", "glitch"):
+            with self.subTest(drops=drops):
+                self.log.unlink(missing_ok=True)
+                self.env["FAKE_LINK_DROPS"] = drops
+                result = self.run_script(self.SCRIPT, "--force", "--mini", str(BUNDLE))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("cannot check the board", result.stderr)
+                self.assert_nothing_flashed()
 
     def test_a_flash_that_does_not_verify_is_never_reported_as_done(self):
         self.board_runs(OLDER, "standard")

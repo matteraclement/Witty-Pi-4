@@ -136,5 +136,40 @@ class IdentifyTests(unittest.TestCase):
             self.identify(b"\xff" * 8193)
 
 
+class MatchesTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.flash = Path(self.temporary.name) / "flash.bin"
+        self.hex = BUNDLES[-1] / "WittyPi4_Mini.ino.hex"
+        self.image, _ = image_id.hex_image(self.hex.read_bytes())
+
+    def matches(self, read):
+        self.flash.write_bytes(read)
+        return image_id.matches(self.flash, self.hex)
+
+    def test_the_image_and_its_trimmed_read_match(self):
+        self.assertTrue(self.matches(self.image))
+        self.assertLess(len(self.image.rstrip(b"\xff")), len(self.image))
+        self.assertTrue(self.matches(self.image.rstrip(b"\xff")))
+
+    def test_any_difference_is_a_mismatch(self):
+        # What a half-written board looked like: whole pages erased, a byte off, data past the image.
+        erased_page = bytearray(self.image)
+        erased_page[0xA70:0xA80] = b"\xff" * 16
+        wrong_byte = bytearray(self.image)
+        wrong_byte[0xB40] ^= 0x0A
+        extra = bytearray(self.image)
+        extra[8191] = 0x00
+        for label, read in (("erased page", erased_page), ("wrong byte", wrong_byte), ("data past the image", extra),
+                            ("blank", b"")):
+            with self.subTest(read=label):
+                self.assertFalse(self.matches(bytes(read)))
+
+    def test_a_read_longer_than_the_flash_is_an_error(self):
+        with self.assertRaises(image_id.ImageError):
+            self.matches(b"\xff" * 8193)
+
+
 if __name__ == "__main__":
     unittest.main()

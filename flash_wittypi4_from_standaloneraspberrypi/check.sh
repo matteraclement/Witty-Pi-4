@@ -1,7 +1,10 @@
 #!/bin/bash
 # Read-only link test: reads the MCU signature and fuses, then names the image the board runs
-# (variant and firmware revision, if it is a released one). Never writes to the chip.
-# With --standard/--mini/--l3v7 it also verifies the chip's flash against that variant's HEX;
+# (variant and firmware revision, if it is a released one). Never writes to the chip, and never
+# touches the fuses (avrdude's safemode is off).
+# The reads are trusted only if the chip still answered at the end of the session and two reads
+# of the flash agree; a link that drops mid-session is an error (status 1), never a verdict.
+# With --standard/--mini/--l3v7 it also compares the chip's flash with that variant's HEX;
 # exit status 3 then means the board was read fine but does not hold that HEX (it needs flashing).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -40,25 +43,23 @@ fi
 select_avrdude
 build_conf
 # One avrdude session: link test, raw reads of the flash (to name the image) and of the three
-# fuse bytes, optionally the verify. avrdude prints its own fuse readout only in a session that
-# writes, so this read-only session reads the fuses itself.
+# fuse bytes, then the cross-check reads (second flash read, signature) of require_link_held.
+# avrdude prints its own fuse readout only in a session that writes, so this read-only session
+# reads the fuses itself. The comparison with the HEX is done here, on the first read, so that
+# no avrdude operation can fail on a board that is merely different.
 ops=(-U "flash:r:$BOARD_FLASH:r")
 for fuse in lfuse hfuse efuse; do ops+=(-U "$fuse:r:$WORK_DIR/$fuse:r"); done
-[ -z "$variant" ] || ops+=(-U "flash:v:$hex:i")
-status=0
-run_avrdude "${ops[@]}" || status=$?
-fuses_read=0
-if [ -s "$WORK_DIR/lfuse" ] && [ -s "$WORK_DIR/hfuse" ] && [ -s "$WORK_DIR/efuse" ]; then
-  echo "fuses   : E:$(hex_byte "$WORK_DIR/efuse") H:$(hex_byte "$WORK_DIR/hfuse") L:$(hex_byte "$WORK_DIR/lfuse")"
-  fuses_read=1
-fi
-# Name the image even when the verify failed: that is when it says what the board runs instead.
-if [ "$status" -eq 0 ] || [ -f "$BOARD_FLASH" ]; then
-  identify_board
-  echo "board   : $board_text"
-fi
-# Flash and fuses were read, so only the verify failed: tell that apart from a dead link (status 1).
-if [ "$status" -ne 0 ] && [ -n "$variant" ] && [ "$fuses_read" -eq 1 ] && [ -f "$BOARD_FLASH" ]; then
+ops+=("${CROSS_CHECK_OPS[@]}")
+run_avrdude "${ops[@]}" || die "avrdude failed (see above); nothing was changed"
+require_link_held
+echo "fuses   : E:$(hex_byte "$WORK_DIR/efuse") H:$(hex_byte "$WORK_DIR/hfuse") L:$(hex_byte "$WORK_DIR/lfuse")"
+identify_board
+echo "board   : $board_text"
+[ -n "$variant" ] || exit 0
+same=$("${PYTHON:-python3}" "$IMAGE_ID" matches "$BOARD_FLASH" "$hex") || die "cannot compare the board's flash with $hex"
+if [ "$same" = yes ]; then
+  echo "verify  : the flash holds this image"
+else
+  echo "verify  : the flash differs from this image"
   exit 3
 fi
-exit "$status"
